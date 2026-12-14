@@ -1,0 +1,210 @@
+import { useMemo, type ReactNode } from 'react'
+import type { Branch, FileStatus, Stash } from './api/types'
+import { plural, shortHash } from './lib/format'
+import { useRepo } from './repo'
+import { toast } from './state/toast'
+
+const Code = ({ children }: { children: string }) => <span className="mono text-text">{children}</span>
+
+/**
+ * Every git operation the interface offers, in one place so the toolbar, the
+ * menus and the command palette behave the same. Destructive operations ask
+ * first.
+ */
+export function useActions() {
+  const { run, openDialog, status } = useRepo()
+
+  return useMemo(() => {
+    const branch = status?.branch ?? ''
+    const target = branch || 'HEAD'
+
+    return {
+      fetch: () => run('fetch', undefined, { ok: 'Fetched from all remotes', fail: 'Fetch failed' }),
+
+      pull: (mode: '' | 'rebase' | 'ff-only' = '') =>
+        run('pull', { mode }, { ok: 'Pulled', showOutput: true, fail: 'Pull failed' }),
+
+      push: () => run('push', undefined, { ok: `Pushed ${target}`, fail: 'Push failed' }),
+
+      forcePush: () =>
+        openDialog({
+          type: 'confirm',
+          title: 'Force push?',
+          body: (
+            <>
+              This overwrites <Code>{target}</Code> on the remote with your local branch. Commits that exist only
+              on the remote are discarded, unless someone pushed since your last fetch — then the push is refused.
+            </>
+          ),
+          confirm: 'Force push',
+          danger: true,
+          action: () => run('push', { force: true }, { ok: `Force pushed ${target}`, fail: 'Push failed' }),
+        }),
+
+      checkoutBranch: (name: string) =>
+        run('checkout', { ref: name, kind: 'branch' }, { ok: `Switched to ${name}`, fail: 'Checkout failed' }),
+
+      checkoutRemote: (name: string) =>
+        run('checkout', { ref: name, kind: 'remote' }, { ok: `Checked out ${name}`, fail: 'Checkout failed' }),
+
+      checkoutCommit: (rev: string, label = shortHash(rev)) =>
+        run(
+          'checkout',
+          { ref: rev, kind: 'commit' },
+          { ok: `HEAD detached at ${label}`, fail: 'Checkout failed' },
+        ),
+
+      createBranch: (startPoint?: string, startLabel?: string) =>
+        openDialog({ type: 'branch', startPoint, startLabel }),
+
+      createTag: (rev: string, label: string) => openDialog({ type: 'tag', rev, label }),
+
+      deleteBranch: (b: Branch) =>
+        openDialog({
+          type: 'confirm',
+          title: `Delete branch ${b.name}?`,
+          body: b.merged ? (
+            <>
+              <Code>{b.name}</Code> is merged, so its commits stay reachable.
+            </>
+          ) : (
+            <>
+              <Code>{b.name}</Code> has commits that are not merged into the default branch. Unless another
+              branch or a remote has them, they become unreachable.
+            </>
+          ),
+          confirm: 'Delete branch',
+          danger: true,
+          action: () =>
+            run(
+              'branch-delete',
+              { name: b.name, force: !b.merged },
+              { ok: `Deleted ${b.name}`, fail: 'Could not delete branch' },
+            ),
+        }),
+
+      deleteTag: (name: string) =>
+        openDialog({
+          type: 'confirm',
+          title: `Delete tag ${name}?`,
+          body: 'The tag is removed from this repository only. Remotes keep their copy.',
+          confirm: 'Delete tag',
+          danger: true,
+          action: () => run('tag-delete', { name }, { ok: `Deleted tag ${name}`, fail: 'Could not delete tag' }),
+        }),
+
+      merge: (ref: string) =>
+        run('merge', { ref }, { ok: `Merged ${ref} into ${target}`, fail: `Merging ${ref} stopped` }),
+
+      rebase: (ref: string) =>
+        run('rebase', { ref }, { ok: `Rebased ${target} onto ${ref}`, fail: `Rebase onto ${ref} stopped` }),
+
+      cherryPick: (hash: string, subject: string) =>
+        openDialog({
+          type: 'confirm',
+          title: `Cherry-pick ${shortHash(hash)}?`,
+          body: (
+            <>
+              Applies “{subject}” as a new commit on <Code>{target}</Code>.
+            </>
+          ),
+          confirm: 'Cherry-pick',
+          action: () =>
+            run(
+              'cherry-pick',
+              { ref: hash },
+              { ok: `Cherry-picked ${shortHash(hash)}`, fail: 'Cherry-pick stopped' },
+            ),
+        }),
+
+      revert: (hash: string, subject: string) =>
+        openDialog({
+          type: 'confirm',
+          title: `Revert ${shortHash(hash)}?`,
+          body: (
+            <>
+              Adds a new commit on <Code>{target}</Code> that undoes “{subject}”. History is not rewritten.
+            </>
+          ),
+          confirm: 'Revert',
+          action: () => run('revert', { ref: hash }, { ok: `Reverted ${shortHash(hash)}`, fail: 'Revert stopped' }),
+        }),
+
+      reset: (hash: string, subject: string) => openDialog({ type: 'reset', hash, subject }),
+
+      stash: () => openDialog({ type: 'stash' }),
+
+      stashApply: (s: Stash) =>
+        run('stash-apply', { index: s.index }, { ok: 'Applied stash', fail: 'Could not apply stash' }),
+
+      stashPop: (s: Stash) =>
+        run('stash-pop', { index: s.index }, { ok: 'Popped stash', fail: 'Could not pop stash' }),
+
+      stashDrop: (s: Stash) =>
+        openDialog({
+          type: 'confirm',
+          title: 'Drop this stash?',
+          body: <>“{s.message}” is deleted for good. Its changes are not applied.</>,
+          confirm: 'Drop stash',
+          danger: true,
+          action: () => run('stash-drop', { index: s.index }, { ok: 'Dropped stash', fail: 'Could not drop stash' }),
+        }),
+
+      stage: (paths: string[]) => run('stage', { paths }, { fail: 'Could not stage' }),
+      stageAll: () => run('stage', { all: true }, { fail: 'Could not stage' }),
+      unstage: (paths: string[]) => run('unstage', { paths }, { fail: 'Could not unstage' }),
+      unstageAll: () => run('unstage', { all: true }, { fail: 'Could not unstage' }),
+
+      discard: (files: FileStatus[]) => {
+        const paths = files.map((f) => f.path)
+        const untracked = files.filter((f) => f.unstaged === 'untracked').length
+        const tracked = files.length - untracked
+        let body: ReactNode
+        if (files.length === 1) {
+          body = (
+            <>
+              <Code>{paths[0]}</Code>{' '}
+              {untracked ? 'is untracked and will be deleted.' : 'goes back to its last staged version.'}
+            </>
+          )
+        } else {
+          const parts = [
+            tracked > 0 && `${plural(tracked, 'file goes', 'files go')} back to the last staged version`,
+            untracked > 0 && `${plural(untracked, 'untracked file is', 'untracked files are')} deleted`,
+          ].filter(Boolean)
+          body = `${parts.join(', and ')}.`
+        }
+        openDialog({
+          type: 'confirm',
+          title: files.length === 1 ? 'Discard changes to this file?' : `Discard changes to ${files.length} files?`,
+          body: <>{body} This cannot be undone.</>,
+          confirm: untracked === files.length ? 'Delete' : 'Discard',
+          danger: true,
+          action: () => run('discard', { paths }, { fail: 'Could not discard changes' }),
+        })
+      },
+
+      commit: (message: string, amend: boolean) =>
+        run('commit', { message, amend }, { ok: amend ? 'Amended commit' : 'Committed', fail: 'Commit failed' }),
+
+      resolve: (action: 'continue' | 'abort', state: string) =>
+        run(action, undefined, {
+          ok: action === 'abort' ? `Aborted ${state}` : `Continued ${state}`,
+          fail: `Could not ${action} the ${state}`,
+        }),
+
+      copy: async (text: string, what: string) => {
+        try {
+          await navigator.clipboard.writeText(text)
+          toast.success(`Copied ${what}`)
+        } catch {
+          // Clipboard access needs a secure context; plain http on a LAN
+          // address does not qualify.
+          toast.error('Could not copy', `The browser blocked clipboard access. ${what}: ${text}`)
+        }
+      },
+    }
+  }, [run, openDialog, status?.branch])
+}
+
+export type Actions = ReturnType<typeof useActions>

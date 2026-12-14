@@ -1,0 +1,344 @@
+package server
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"testing/fstest"
+)
+
+const testToken = "s3cret-token"
+
+type fixture struct {
+	t    *testing.T
+	srv  *httptest.Server
+	repo string
+	id   string
+}
+
+// newFixture serves one scratch repository. An empty token turns
+// authentication off.
+func newFixture(t *testing.T, token string) *fixture {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	t.Setenv("GIT_CONFIG_NOSYSTEM", "1")
+	t.Setenv("GIT_CONFIG_GLOBAL", os.DevNull)
+	for _, kv := range []string{"GIT_AUTHOR_NAME=T", "GIT_AUTHOR_EMAIL=t@example.com", "GIT_COMMITTER_NAME=T", "GIT_COMMITTER_EMAIL=t@example.com"} {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+
+	repo := filepath.Join(t.TempDir(), "my repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	run := func(args ...string) {
+		cmd := exec.Command("git", args...)
+		cmd.Dir = repo
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+	}
+	run("init", "-q", "-b", "main")
+	if err := os.WriteFile(filepath.Join(repo, "a.txt"), []byte("one\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run("add", "-A")
+	run("commit", "-q", "-m", "base")
+
+	reg, err := LoadRegistry(filepath.Join(t.TempDir(), "state", "state.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	info, err := reg.Add(context.Background(), repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assets := fstest.MapFS{
+		"index.html":       {Data: []byte("<!doctype html><title>app</title>")},
+		"assets/app-1a.js": {Data: []byte("console.log('app')")},
+	}
+	srv := httptest.NewServer(New(Options{Registry: reg, Token: token, Assets: assets, DefaultRepo: info.ID, Version: "test"}))
+	t.Cleanup(srv.Close)
+	return &fixture{t: t, srv: srv, repo: repo, id: info.ID}
+}
+
+type reqOpt func(*http.Request)
+
+func bearer(r *http.Request)    { r.Header.Set("Authorization", "Bearer "+testToken) }
+func header(k, v string) reqOpt { return func(r *http.Request) { r.Header.Set(k, v) } }
+func host(name string) reqOpt   { return func(r *http.Request) { r.Host = name } }
+func cookie(name, value string) reqOpt {
+	return func(r *http.Request) { r.AddCookie(&http.Cookie{Name: name, Value: value}) }
+}
+
+// do sends a request without following redirects and returns the status,
+// the body and the response for header checks.
+func (f *fixture) do(method, path, body string, opts ...reqOpt) (int, string, *http.Response) {
+	f.t.Helper()
+	req, err := http.NewRequest(method, f.srv.URL+path, strings.NewReader(body))
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	if body != "" {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	for _, o := range opts {
+		o(req)
+	}
+	client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+	res, err := client.Do(req)
+	if err != nil {
+		f.t.Fatal(err)
+	}
+	defer res.Body.Close()
+	data, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(data), res
+}
+
+func TestAuthentication(t *testing.T) {
+	f := newFixture(t, testToken)
+
+	if code, body, _ := f.do("GET", "/api/meta", ""); code != http.StatusUnauthorized || !strings.Contains(body, "authentication required") {
+		t.Errorf("API without token: %d %s", code, body)
+	}
+	if code, body, _ := f.do("GET", "/", ""); code != http.StatusUnauthorized || !strings.Contains(body, "Access token") {
+		t.Errorf("page without token should be the sign-in form: %d", code)
+	}
+	if code, _, _ := f.do("GET", "/api/meta", "", header("Authorization", "Bearer wrong")); code != http.StatusUnauthorized {
+		t.Errorf("wrong bearer token: %d", code)
+	}
+	if code, _, _ := f.do("GET", "/api/meta", "", bearer); code != http.StatusOK {
+		t.Errorf("bearer token: %d", code)
+	}
+
+	// The startup URL trades ?token= for a cookie and cleans the address.
+	code, _, res := f.do("GET", "/r/x/history?token="+testToken+"&commit=abc", "")
+	if code != http.StatusSeeOther || res.Header.Get("Location") != "/r/x/history?commit=abc" {
+		t.Fatalf("token URL: %d → %q", code, res.Header.Get("Location"))
+	}
+	var session *http.Cookie
+	for _, c := range res.Cookies() {
+		if c.Name == cookieName {
+			session = c
+		}
+	}
+	if session == nil || !session.HttpOnly || session.SameSite != http.SameSiteLaxMode {
+		t.Fatalf("session cookie = %+v", session)
+	}
+	if code, _, _ := f.do("GET", "/api/meta", "", cookie(cookieName, session.Value)); code != http.StatusOK {
+		t.Errorf("cookie: %d", code)
+	}
+	if code, _, _ := f.do("GET", "/?token=wrong", ""); code != http.StatusUnauthorized {
+		t.Errorf("wrong token in URL: %d", code)
+	}
+	// A token in an API URL is not honoured: it would end up in logs.
+	if code, _, _ := f.do("GET", "/api/meta?token="+testToken, ""); code != http.StatusUnauthorized {
+		t.Errorf("token in API URL: %d", code)
+	}
+
+	// The sign-in form.
+	form := func(token string) (int, *http.Response) {
+		req, _ := http.NewRequest("POST", f.srv.URL+"/login", strings.NewReader("token="+token))
+		req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		client := &http.Client{CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+		res, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		return res.StatusCode, res
+	}
+	if code, res := form(testToken); code != http.StatusSeeOther || len(res.Cookies()) == 0 {
+		t.Errorf("sign in: %d cookies=%d", code, len(res.Cookies()))
+	}
+	if code, res := form("nope"); code != http.StatusUnauthorized || len(res.Cookies()) != 0 {
+		t.Errorf("failed sign in: %d cookies=%d", code, len(res.Cookies()))
+	}
+}
+
+func TestCrossSiteWritesAreRefused(t *testing.T) {
+	f := newFixture(t, testToken)
+	action := "/api/repos/" + f.id + "/stage"
+
+	// Even with a valid session, another site must not be able to write.
+	if code, _, _ := f.do("POST", action, `{"all":true}`, bearer, header("Origin", "https://evil.example")); code != http.StatusForbidden {
+		t.Errorf("cross-origin POST: %d, want 403", code)
+	}
+	if code, _, _ := f.do("POST", action, `{"all":true}`, bearer, header("Sec-Fetch-Site", "cross-site")); code != http.StatusForbidden {
+		t.Errorf("cross-site POST: %d, want 403", code)
+	}
+	if code, body, _ := f.do("POST", action, `{"all":true}`, bearer, header("Origin", f.srv.URL)); code != http.StatusOK {
+		t.Errorf("same-origin POST: %d %s", code, body)
+	}
+}
+
+func TestHostCheckWithoutAuthentication(t *testing.T) {
+	f := newFixture(t, "")
+	// Reached through a rebound DNS name, the Host header gives it away.
+	if code, _, _ := f.do("GET", "/api/meta", "", host("evil.example:7420")); code != http.StatusForbidden {
+		t.Errorf("unknown host: %d, want 403", code)
+	}
+	for _, h := range []string{"localhost:7420", "127.0.0.1:7420", "[::1]:7420", "dev.localhost"} {
+		if code, _, _ := f.do("GET", "/api/meta", "", host(h)); code != http.StatusOK {
+			t.Errorf("host %s: %d, want 200", h, code)
+		}
+	}
+}
+
+func TestAPI(t *testing.T) {
+	f := newFixture(t, "")
+	get := func(path string, v any) {
+		t.Helper()
+		code, body, _ := f.do("GET", path, "")
+		if code != http.StatusOK {
+			t.Fatalf("GET %s: %d %s", path, code, body)
+		}
+		if err := json.Unmarshal([]byte(body), v); err != nil {
+			t.Fatalf("GET %s: %v in %s", path, err, body)
+		}
+	}
+	base := "/api/repos/" + f.id
+
+	var meta struct {
+		Version     string
+		DefaultRepo string
+		Repos       []RepoInfo
+	}
+	get("/api/meta", &meta)
+	// A space in the directory name must not leak into the id used in URLs.
+	if meta.DefaultRepo != "my-repo" || len(meta.Repos) != 1 || meta.Repos[0].Name != "my repo" {
+		t.Errorf("meta = %+v", meta)
+	}
+
+	if err := os.WriteFile(filepath.Join(f.repo, "a.txt"), []byte("one\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	var status struct {
+		Branch string
+		Files  []struct{ Path, Unstaged, Staged string }
+	}
+	get(base+"/status", &status)
+	if status.Branch != "main" || len(status.Files) != 1 || status.Files[0].Unstaged != "modified" {
+		t.Errorf("status = %+v", status)
+	}
+
+	var diff struct {
+		Additions int
+		Hunks     []struct{ Lines []struct{ Kind, Text string } }
+	}
+	get(base+"/diff?scope=unstaged&path=a.txt", &diff)
+	if diff.Additions != 1 || len(diff.Hunks) != 1 {
+		t.Errorf("diff = %+v", diff)
+	}
+
+	if code, body, _ := f.do("POST", base+"/stage", `{"paths":["a.txt"]}`); code != http.StatusOK {
+		t.Fatalf("stage: %d %s", code, body)
+	}
+	if code, body, _ := f.do("POST", base+"/commit", `{"message":"second"}`); code != http.StatusOK {
+		t.Fatalf("commit: %d %s", code, body)
+	}
+	var log []struct{ Subject string }
+	get(base+"/log?limit=10", &log)
+	if len(log) != 2 || log[0].Subject != "second" {
+		t.Errorf("log = %+v", log)
+	}
+
+	// Errors: bad input is 400, git's refusal 422, unknown things 404.
+	checks := []struct {
+		method, path, body string
+		want               int
+	}{
+		{"GET", base + "/diff?scope=unstaged&path=../../etc/passwd", "", http.StatusBadRequest},
+		{"POST", base + "/commit", `{"message":""}`, http.StatusBadRequest},
+		{"POST", base + "/commit", `{not json`, http.StatusBadRequest},
+		{"POST", base + "/frobnicate", `{}`, http.StatusBadRequest},
+		{"POST", base + "/checkout", `{"ref":"no-such-branch","kind":"branch"}`, http.StatusUnprocessableEntity},
+		{"GET", "/api/repos/unknown/status", "", http.StatusNotFound},
+		{"GET", "/api/nope", "", http.StatusNotFound},
+	}
+	for _, c := range checks {
+		code, body, _ := f.do(c.method, c.path, c.body)
+		if code != c.want || !strings.Contains(body, `"error"`) {
+			t.Errorf("%s %s: %d %s, want %d with an error message", c.method, c.path, code, body, c.want)
+		}
+	}
+}
+
+func TestStaticFiles(t *testing.T) {
+	f := newFixture(t, "")
+
+	code, body, res := f.do("GET", "/", "")
+	if code != http.StatusOK || !strings.Contains(body, "<title>app</title>") || res.Header.Get("Cache-Control") != "no-cache" {
+		t.Errorf("index: %d cache=%q", code, res.Header.Get("Cache-Control"))
+	}
+	// Client-side routes get the app shell.
+	if code, body, _ := f.do("GET", "/r/my-repo/commit/abc123", ""); code != http.StatusOK || !strings.Contains(body, "<title>app</title>") {
+		t.Errorf("client route: %d", code)
+	}
+	code, _, res = f.do("GET", "/assets/app-1a.js", "")
+	if code != http.StatusOK || !strings.Contains(res.Header.Get("Cache-Control"), "immutable") || !strings.Contains(res.Header.Get("Content-Type"), "javascript") {
+		t.Errorf("asset: %d %v", code, res.Header)
+	}
+	if code, _, _ := f.do("GET", "/assets/app-1a.js", "", header("If-None-Match", res.Header.Get("ETag"))); code != http.StatusNotModified {
+		t.Errorf("conditional request: %d", code)
+	}
+	// A missing file is a 404, not the app shell with the wrong content type.
+	if code, _, _ := f.do("GET", "/assets/missing.js", ""); code != http.StatusNotFound {
+		t.Errorf("missing asset: %d", code)
+	}
+}
+
+func TestRegistry(t *testing.T) {
+	f := newFixture(t, "")
+	_ = f
+	file := filepath.Join(t.TempDir(), "nested", "state.json")
+	reg, err := LoadRegistry(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	token, err := reg.Token()
+	if err != nil || len(token) < 32 {
+		t.Fatalf("token = %q, %v", token, err)
+	}
+	first, err := reg.Add(context.Background(), f.repo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := reg.Add(context.Background(), f.repo); again != first {
+		t.Errorf("adding twice gave %+v then %+v", first, again)
+	}
+
+	// Everything survives a restart, readable only by the owner.
+	reloaded, err := LoadRegistry(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again, _ := reloaded.Token(); again != token {
+		t.Error("token changed across restart")
+	}
+	if list := reloaded.List(); len(list) != 1 || list[0] != first {
+		t.Errorf("reloaded list = %+v", list)
+	}
+	if fi, err := os.Stat(file); err != nil || fi.Mode().Perm() != 0o600 {
+		t.Errorf("state file mode = %v, %v", fi.Mode().Perm(), err)
+	}
+	if err := reloaded.Remove(first.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := reloaded.Get(context.Background(), first.ID); err == nil {
+		t.Error("removed repository still resolves")
+	}
+}

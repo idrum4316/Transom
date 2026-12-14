@@ -1,0 +1,13 @@
+# Build output
+/gitweb
+/web/dist/*
+!/web/dist/.gitkeep
+
+# Dependencies and tool caches
+node_modules/
+*.tsbuildinfo
+
+# Editors and OS
+.vscode/
+.idea/
+.DS_Store

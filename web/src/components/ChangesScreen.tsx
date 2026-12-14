@@ -1,0 +1,341 @@
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Link, useNavigate, useSearchParams } from 'react-router'
+import { useActions } from '../actions'
+import { api } from '../api/client'
+import type { FileStatus } from '../api/types'
+import { tint } from '../lib/colors'
+import { plural } from '../lib/format'
+import { useRepo, useRepoLinks } from '../repo'
+import { modKey } from './Header'
+import { DiffPane, Side } from './DiffView'
+import { FileIcon, FilePath, KindChip } from './FileRow'
+import { Icon, type IconName } from './Icon'
+import { WithContextMenu, type MenuEntry } from './Menu'
+
+const stateText: Record<string, string> = {
+  merge: 'Merge in progress',
+  rebase: 'Rebase in progress',
+  'cherry-pick': 'Cherry-pick in progress',
+  revert: 'Revert in progress',
+  bisect: 'Bisect in progress',
+}
+
+interface Entry {
+  file: FileStatus
+  staged: boolean
+}
+
+function RowButton({ icon, label, onClick }: { icon: IconName; label: string; onClick: () => void }) {
+  return (
+    <button
+      className="ib go"
+      style={{ width: 24, height: 24 }}
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+    >
+      <Icon name={icon} size={14} />
+    </button>
+  )
+}
+
+function Section({
+  title,
+  count,
+  action,
+  children,
+}: {
+  title: string
+  count: number
+  action?: { label: string; onClick: () => void }
+  children: ReactNode
+}) {
+  return (
+    <section className="flex flex-col gap-0.5 px-2 pt-2.5">
+      <div className="flex h-7 items-center gap-2 px-2">
+        <h2 className="m-0 text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">{title}</h2>
+        <span className="cnt">{count}</span>
+        {action && count > 0 && (
+          <button className="ml-auto text-xs text-muted hover:text-text" onClick={action.onClick}>
+            {action.label}
+          </button>
+        )}
+      </div>
+      {children}
+    </section>
+  )
+}
+
+/** Message box and commit button. */
+function Composer({ stagedCount }: { stagedCount: number }) {
+  const { repoId, status, busy } = useRepo()
+  const actions = useActions()
+  const [message, setMessage] = useState('')
+  const [amend, setAmend] = useState(false)
+  const hasHead = !!status?.head
+
+  // Amending starts from the message being replaced.
+  async function toggleAmend(on: boolean) {
+    setAmend(on)
+    if (on && !message.trim()) {
+      try {
+        const last = await api.commit(repoId, 'HEAD')
+        setMessage(last.body ? `${last.subject}\n\n${last.body}` : last.subject)
+      } catch {
+        // The box simply stays empty.
+      }
+    }
+  }
+
+  const canCommit = message.trim() !== '' && (stagedCount > 0 || amend) && !busy.commit
+  async function commit() {
+    if (!canCommit) return
+    if (await actions.commit(message, amend)) {
+      setMessage('')
+      setAmend(false)
+    }
+  }
+  function onKeyDown(e: KeyboardEvent) {
+    if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) {
+      e.preventDefault()
+      void commit()
+    }
+  }
+
+  const where = status?.branch || 'detached HEAD'
+  return (
+    <div className="flex flex-none flex-col gap-2.5 border-t border-line p-3">
+      <label className="sr-only" htmlFor="commit-message">
+        Commit message
+      </label>
+      <textarea
+        id="commit-message"
+        className="field min-h-[84px]"
+        rows={3}
+        placeholder="Summary of the change, then a blank line and details"
+        value={message}
+        onChange={(e) => setMessage(e.target.value)}
+        onKeyDown={onKeyDown}
+      />
+      {hasHead && (
+        <label className="check text-[12.5px] text-muted">
+          <input type="checkbox" checked={amend} onChange={(e) => void toggleAmend(e.target.checked)} />
+          Amend the last commit
+        </label>
+      )}
+      <button
+        className="tb tb-primary justify-center"
+        disabled={!canCommit}
+        title={`${modKey}+Enter`}
+        onClick={() => void commit()}
+      >
+        {busy.commit && <Icon name="spinner" />}
+        <span className="truncate">
+          {amend ? 'Amend commit' : stagedCount > 0 ? `Commit ${plural(stagedCount, 'file')} to ${where}` : 'Commit'}
+        </span>
+      </button>
+      {stagedCount === 0 && !amend && (
+        <p className="m-0 text-xs text-muted">Stage the changes you want in this commit.</p>
+      )}
+    </div>
+  )
+}
+
+/** The working copy: stage, unstage, discard, review and commit. */
+export function ChangesScreen() {
+  const { status, headColor, busy } = useRepo()
+  const links = useRepoLinks()
+  const actions = useActions()
+  const navigate = useNavigate()
+  const [params] = useSearchParams()
+
+  const files = status?.files ?? []
+  const staged: Entry[] = files.filter((f) => f.staged).map((file) => ({ file, staged: true }))
+  const unstaged: Entry[] = files.filter((f) => f.unstaged).map((file) => ({ file, staged: false }))
+  const all = [...staged, ...unstaged]
+
+  // The selection follows the file as it moves between the two lists.
+  const path = params.get('path')
+  const wantStaged = params.get('staged') === '1'
+  const current =
+    all.find((e) => e.file.path === path && e.staged === wantStaged) ?? all.find((e) => e.file.path === path) ?? all[0]
+  const index = current ? all.indexOf(current) : -1
+  const go = (e: Entry) => navigate(links.changes(e.file.path, e.staged), { replace: true })
+
+  const active = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    // Block body on purpose: scrollIntoView returns a promise in newer
+    // browsers, and an effect must not return one.
+    active.current?.scrollIntoView({ block: 'nearest' })
+  }, [current?.file.path, current?.staged])
+
+  const conflicts = files.filter((f) => f.conflict).length
+  const state = status?.state ?? ''
+
+  const rowMenu = (e: Entry) => (): MenuEntry[] => [
+    e.staged
+      ? { label: 'Unstage', icon: 'minus', onSelect: () => actions.unstage([e.file.path]) }
+      : { label: 'Stage', icon: 'plus', onSelect: () => actions.stage([e.file.path]) },
+    !e.staged && {
+      label: 'Discard changes…',
+      icon: 'undo',
+      danger: true,
+      onSelect: () => actions.discard([e.file]),
+    },
+    'separator',
+    { label: 'Copy path', icon: 'copy', onSelect: () => actions.copy(e.file.path, 'path') },
+  ]
+
+  const row = (e: Entry) => {
+    const isCurrent = e === current
+    const kind = e.staged ? e.file.staged : e.file.unstaged
+    return (
+      <WithContextMenu key={(e.staged ? 's:' : 'u:') + e.file.path} entries={rowMenu(e)}>
+        <div
+          ref={isCurrent ? active : undefined}
+          className={`f flex-none${isCurrent ? ' font-medium' : ''}`}
+          style={isCurrent ? { background: tint(headColor, 13) } : undefined}
+        >
+          <Link
+            className="flex min-w-0 flex-1 items-center gap-2.5 self-stretch"
+            to={links.changes(e.file.path, e.staged)}
+            replace
+            aria-current={isCurrent ? 'page' : undefined}
+            onDoubleClick={() => (e.staged ? actions.unstage([e.file.path]) : actions.stage([e.file.path]))}
+          >
+            <FileIcon />
+            <FilePath path={e.file.path} oldPath={e.file.origPath} />
+            <KindChip kind={kind} conflict={e.file.conflict} />
+          </Link>
+          <span className="inline-flex flex-none gap-0.5">
+            {e.staged ? (
+              <RowButton icon="minus" label="Unstage" onClick={() => actions.unstage([e.file.path])} />
+            ) : (
+              <>
+                <RowButton icon="undo" label="Discard changes" onClick={() => actions.discard([e.file])} />
+                <RowButton icon="plus" label="Stage" onClick={() => actions.stage([e.file.path])} />
+              </>
+            )}
+          </span>
+        </div>
+      </WithContextMenu>
+    )
+  }
+
+  return (
+    <>
+      <nav aria-label="Working copy" className="flex w-[300px] flex-none flex-col border-r border-line bg-panel">
+        <div className="flex h-[52px] flex-none items-center gap-2 border-b border-line px-4">
+          <span className="text-xs font-semibold">Working copy</span>
+          <span className="cnt">{files.length}</span>
+          <span className="ml-auto flex items-center gap-1.5 text-xs text-muted">
+            <span className="dot" style={{ background: headColor, width: 7, height: 7 }} />
+            <span className="mono max-w-[130px] truncate">{status?.branch || 'detached'}</span>
+          </span>
+        </div>
+
+        {state && (
+          <div className="flex flex-none flex-col gap-2.5 border-b border-line px-4 py-3" style={{ background: tint('var(--del)', 9) }}>
+            <p className="m-0 text-[13px] font-semibold">{stateText[state] ?? state}</p>
+            <p className="m-0 text-xs leading-relaxed text-muted">
+              {conflicts > 0
+                ? `${plural(conflicts, 'file')} with conflicts. Edit them to resolve, stage them, then continue.`
+                : 'No conflicts left. Continue to finish, or abort to go back.'}
+            </p>
+            <div className="flex gap-2">
+              {state !== 'bisect' && (
+                <button
+                  className="tb tb-primary h-8 flex-1 justify-center"
+                  disabled={conflicts > 0 || busy.continue}
+                  onClick={() => actions.resolve('continue', state)}
+                >
+                  Continue
+                </button>
+              )}
+              <button
+                className="tb h-8 flex-1 justify-center"
+                disabled={busy.abort}
+                onClick={() => actions.resolve('abort', state)}
+              >
+                Abort
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-2.5">
+          {files.length === 0 ? (
+            <p className="m-0 px-4 py-6 text-[13px] leading-relaxed text-muted">
+              Nothing to commit. Edits you make on the server show up here within a few seconds.
+            </p>
+          ) : (
+            <>
+              <Section title="Staged" count={staged.length} action={{ label: 'Unstage all', onClick: actions.unstageAll }}>
+                {staged.map(row)}
+                {staged.length === 0 && <p className="m-0 px-2.5 py-1 text-xs text-muted">Nothing staged yet.</p>}
+              </Section>
+              <Section title="Changes" count={unstaged.length} action={{ label: 'Stage all', onClick: actions.stageAll }}>
+                {unstaged.map(row)}
+              </Section>
+              {status?.truncated && (
+                <p className="m-0 px-4 py-2 text-xs text-muted">Too many changed files to list them all.</p>
+              )}
+            </>
+          )}
+        </div>
+
+        <Composer stagedCount={staged.length} />
+      </nav>
+
+      {current ? (
+        <DiffPane
+          live
+          target={{
+            scope: current.staged ? 'staged' : 'unstaged',
+            path: current.file.path,
+            oldPath: current.staged ? current.file.origPath : undefined,
+          }}
+          subtitle={
+            <>
+              <span className="dot flex-none" style={{ background: headColor, width: 7, height: 7 }} />
+              <span className="truncate">{current.staged ? 'Staged for the next commit' : 'Not staged'}</span>
+            </>
+          }
+          before={<Side label="Before" value={current.staged || current.file.conflict ? 'HEAD' : 'staged'} />}
+          after={<Side label="After" value={current.staged ? 'staged' : 'working copy'} />}
+          onPrev={index > 0 ? () => go(all[index - 1]) : undefined}
+          onNext={index < all.length - 1 ? () => go(all[index + 1]) : undefined}
+          extra={
+            current.staged ? (
+              <button className="tb" onClick={() => actions.unstage([current.file.path])}>
+                <Icon name="minus" />
+                Unstage
+              </button>
+            ) : (
+              <button className="tb" onClick={() => actions.stage([current.file.path])}>
+                <Icon name="plus" />
+                Stage
+              </button>
+            )
+          }
+        />
+      ) : (
+        <main className="flex min-w-0 flex-1 flex-col bg-panel">
+          <div className="flex min-h-[52px] items-center gap-3 border-b border-line px-4 py-2">
+            <Link className="tb" to={links.history()}>
+              <Icon name="arrow-left" />
+              History
+            </Link>
+          </div>
+          <div className="grid flex-1 place-items-center p-6 text-center text-muted">
+            <div>
+              <Icon name="check" size={28} className="mx-auto mb-3" style={{ color: 'var(--add)' }} />
+              <p className="m-0 text-[15px] font-medium text-text">Working copy clean</p>
+              <p className="m-0 mt-1 text-[13px]">Everything is committed.</p>
+            </div>
+          </div>
+        </main>
+      )}
+    </>
+  )
+}

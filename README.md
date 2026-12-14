@@ -1,0 +1,126 @@
+# gitweb
+
+A graphical git client that runs on your server and opens in your browser.
+Start it in a repository on a headless machine and you get a commit graph,
+diffs, staging and committing, branches, stashes and a command palette — the
+things you would otherwise reach for a desktop client to do.
+
+It is a single binary. The Go server shells out to the `git` already on the
+machine, and the React frontend is compiled in.
+
+## Build
+
+Needs Go 1.25+ and Node 22+ to build; only `git` (2.23+) to run.
+
+```sh
+make build        # frontend, then ./gitweb with it embedded
+make test         # Go and frontend tests
+```
+
+Cross-compile for the server from another machine in the usual way:
+
+```sh
+GOOS=linux GOARCH=arm64 make build
+```
+
+## Run
+
+```sh
+cd ~/src/my-project
+gitweb
+```
+
+```
+gitweb v0.1.0
+  repository  /home/you/src/my-project
+  listening   http://127.0.0.1:7420/?token=3f9c…
+  from afar   ssh -L 7420:127.0.0.1:7420 <this-host>, then open the URL above
+```
+
+gitweb listens on localhost only. From your own machine, forward the port over
+SSH and open the printed URL. The token in it is exchanged for a cookie on the
+first visit, so bookmark the plain `http://localhost:7420/` afterwards.
+
+You can also name repositories to open, and any repository you open is
+remembered for next time:
+
+```sh
+gitweb ~/src/api ~/src/web
+```
+
+More repositories can be opened from the repository menu in the top left,
+which completes directory names on the server as you type.
+
+### Flags
+
+| Flag | Default | |
+| --- | --- | --- |
+| `-addr` | `127.0.0.1:7420` | Address to listen on. |
+| `-token` | saved token | Require this access token instead of the saved one. |
+| `-print-token` | | Print the access token and exit. |
+| `-no-auth` | off | Do not require a token. |
+| `-allow-host` | | With `-no-auth`: extra host names to accept. |
+| `-state-dir` | user config dir | Where the token and repository list are kept. |
+
+### Access and safety
+
+Anyone who can use gitweb can run git as you: push, reset, discard changes.
+So by default every request needs the access token. It is generated on first
+run and stored, readable only by you, in `~/.config/gitweb/state.json`.
+
+To reach gitweb without a tunnel, listen on another interface
+(`-addr 0.0.0.0:7420`). Traffic is plain HTTP, so do this only on a network
+you trust, or put a TLS-terminating proxy in front.
+
+`-no-auth` drops the token. It is meant for a machine only you can log in to;
+requests whose `Host` is not localhost or an IP address are then refused, to
+keep web pages from reaching the API through DNS rebinding.
+
+In both modes, writes are accepted only from gitweb's own pages.
+
+## What it does
+
+- **History** — commit graph with one colour per branch, carried through the
+  sidebar, ref labels and diff view. Filter by branch, search by message,
+  author, hash or file path, and page through long histories.
+- **Commit details** — message, author, parents, changed files with line
+  counts. Cherry-pick, revert, branch, tag, check out or reset from a commit.
+- **Diffs** — side by side or unified, with whitespace changes hidden on
+  request and the rest of the file one click away.
+- **Working copy** — stage, unstage and discard files, review each change,
+  commit or amend. Merges, rebases and cherry-picks that stop on conflicts can
+  be continued or aborted.
+- **Branches, tags, stashes, remotes** — in the sidebar; right-click for
+  actions, double-click a branch to check it out.
+- **Command palette** — `Ctrl K` / `⌘K`. Type to find branches, commands and
+  commits; start with `>`, `@` or `#` to narrow to one kind.
+- **Themes** — gray, dark and light, from the palette.
+
+The view refreshes on its own every few seconds, so commits and edits made in
+a terminal show up without reloading.
+
+Not there yet: staging individual hunks or lines, syntax highlighting,
+interactive rebase, submodule management, and pull requests (the mockups show
+a tab for them; that needs a forge integration and is left out).
+
+## Developing
+
+```sh
+make dev            # API on :7420, Vite with hot reload on http://localhost:5173
+make dev REPO=~/src/some-repo
+make demo           # sample repository in /tmp/gitweb-demo
+```
+
+```
+main.go                 flags, startup
+internal/git/           git command wrappers and output parsers
+internal/server/        JSON API, authentication, embedded asset serving
+web/                    React + TypeScript frontend (Vite, Tailwind, TanStack Query)
+web/src/lib/graph.ts    commit graph layout
+web/embed.go            embeds web/dist into the binary
+scripts/demo-repo.sh    builds the sample repository
+```
+
+The API is small and lives under `/api`: `status`, `refs`, `log`,
+`commits/{rev}`, `diff`, and one `POST /api/repos/{repo}/{action}` per
+operation. `internal/server/server.go` lists them all.

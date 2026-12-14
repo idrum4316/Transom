@@ -1,0 +1,105 @@
+import type {
+  ActionResult,
+  Commit,
+  CommitDetail,
+  DiffTarget,
+  DirListing,
+  FileDiff,
+  Meta,
+  Refs,
+  RepoInfo,
+  Status,
+} from './types'
+
+export class ApiError extends Error {
+  status: number
+
+  constructor(status: number, message: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+  }
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  let res: Response
+  try {
+    res = await fetch('/api' + path, init)
+  } catch {
+    throw new ApiError(0, 'Cannot reach the gitweb server. Is it still running?')
+  }
+  if (res.status === 401) {
+    // The access cookie is gone or the token changed; the server answers a
+    // page load with its sign-in form.
+    window.location.reload()
+    throw new ApiError(401, 'Signed out')
+  }
+  const data = await res.json().catch(() => null)
+  if (!res.ok) {
+    throw new ApiError(res.status, data?.error ?? `Request failed (${res.status})`)
+  }
+  return data as T
+}
+
+function post(body: unknown): RequestInit {
+  return {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body ?? {}),
+  }
+}
+
+const repoPath = (repo: string, rest: string) => `/repos/${encodeURIComponent(repo)}${rest}`
+
+export interface LogParams {
+  limit: number
+  skip?: number
+  refs?: string[]
+  q?: string
+  /** Set to false to search commit metadata only, which is much faster. */
+  paths?: boolean
+}
+
+export const api = {
+  meta: () => request<Meta>('/meta'),
+  addRepo: (path: string) => request<RepoInfo>('/repos', post({ path })),
+  removeRepo: (repo: string) => request<{ ok: boolean }>(repoPath(repo, ''), { method: 'DELETE' }),
+  dirs: (path: string, signal?: AbortSignal) =>
+    request<DirListing>('/fs?path=' + encodeURIComponent(path), { signal }),
+
+  status: (repo: string, signal?: AbortSignal) => request<Status>(repoPath(repo, '/status'), { signal }),
+  refs: (repo: string, signal?: AbortSignal) => request<Refs>(repoPath(repo, '/refs'), { signal }),
+
+  log: (repo: string, p: LogParams, signal?: AbortSignal) => {
+    const q = new URLSearchParams({ limit: String(p.limit), skip: String(p.skip ?? 0) })
+    for (const ref of p.refs ?? []) q.append('ref', ref)
+    if (p.q) q.set('q', p.q)
+    if (p.paths === false) q.set('paths', '0')
+    return request<Commit[]>(repoPath(repo, '/log?' + q), { signal })
+  },
+
+  commit: (repo: string, rev: string, signal?: AbortSignal) =>
+    request<CommitDetail>(repoPath(repo, '/commits/' + encodeURIComponent(rev)), { signal }),
+
+  /** Branches containing a commit. Slow in large repositories, hence separate. */
+  commitBranches: (repo: string, rev: string, signal?: AbortSignal) =>
+    request<string[]>(repoPath(repo, '/commits/' + encodeURIComponent(rev) + '/branches'), { signal }),
+
+  diff: (
+    repo: string,
+    target: DiffTarget,
+    opts: { ignoreWhitespace?: boolean; full?: boolean },
+    signal?: AbortSignal,
+  ) => {
+    const q = new URLSearchParams({ path: target.path })
+    if ('commit' in target) q.set('commit', target.commit)
+    else q.set('scope', target.scope)
+    if (target.oldPath) q.set('oldPath', target.oldPath)
+    if (opts.ignoreWhitespace) q.set('w', '1')
+    if (opts.full) q.set('full', '1')
+    return request<FileDiff>(repoPath(repo, '/diff?' + q), { signal })
+  },
+
+  action: (repo: string, name: string, body?: object) =>
+    request<ActionResult>(repoPath(repo, '/' + name), post(body)),
+}
