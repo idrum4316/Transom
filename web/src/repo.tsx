@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import {
   createContext,
   useCallback,
@@ -9,7 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import type { ActionBodies, ActionName } from './api/actions'
+import { actionRefreshes, type ActionBodies, type ActionName, type Refresh } from './api/actions'
 import { api } from './api/client'
 import type { DiffTarget, Refs, RepoInfo, Status } from './api/types'
 import { branchColors, laneColor, type ColorOf } from './lib/colors'
@@ -24,7 +24,28 @@ export const keys = {
   log: (id: string, refs: string[], q: string) => ['repo', id, 'log', { refs, q }] as const,
   commit: (id: string, rev: string) => ['repo', id, 'commit', rev] as const,
   commitBranches: (id: string, rev: string) => ['repo', id, 'commit', rev, 'branches'] as const,
-  diff: (id: string, target: DiffTarget, opts: object) => ['repo', id, 'diff', target, opts] as const,
+  palette: (id: string, q: string) => ['repo', id, 'palette', q] as const,
+  /** Diffs of working-copy files live under worktreeDiffs, commit diffs beside them. */
+  diff: (id: string, target: DiffTarget, opts: object) =>
+    ['repo', id, 'diff', 'scope' in target ? 'worktree' : 'commit', target, opts] as const,
+  worktreeDiffs: (id: string) => ['repo', id, 'diff', 'worktree'] as const,
+}
+
+const refreshKeys: Record<Refresh, (id: string) => readonly unknown[]> = {
+  status: keys.status,
+  worktree: keys.worktreeDiffs,
+  refs: keys.refs,
+}
+
+/**
+ * Refreshes the data an action may have changed, as its entry in
+ * actionRefreshes declares. History and commits are left to the refsHash
+ * check in RepoProvider.
+ */
+export function refreshAfter(qc: QueryClient, repoId: string, action: ActionName): Promise<void> {
+  return Promise.all(
+    actionRefreshes[action].map((r) => qc.invalidateQueries({ queryKey: refreshKeys[r](repoId) })),
+  ).then(() => undefined)
 }
 
 export type DialogState =
@@ -110,7 +131,7 @@ export function RepoProvider({ repoId, repos, children }: { repoId: string; repo
     const hash = status?.refsHash
     if (!hash) return
     if (lastRefsHash.current && lastRefsHash.current !== hash) {
-      for (const part of ['refs', 'log', 'commit']) {
+      for (const part of ['refs', 'log', 'commit', 'palette']) {
         void qc.invalidateQueries({ queryKey: ['repo', repoId, part] })
       }
     }
@@ -132,7 +153,7 @@ export function RepoProvider({ repoId, repos, children }: { repoId: string; repo
         setBusy((b) => ({ ...b, [action]: false }))
         // Refresh even after a failure: a merge that stopped on conflicts
         // has still changed the working copy.
-        void qc.invalidateQueries({ queryKey: keys.repo(repoId) })
+        void refreshAfter(qc, repoId, action)
       }
     },
     [qc, repoId],

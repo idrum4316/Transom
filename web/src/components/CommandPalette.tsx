@@ -105,7 +105,7 @@ function PaletteBody({ initial }: { initial: string }) {
   const branch = status?.branch ?? ''
 
   const found = useQuery({
-    queryKey: ['repo', repoId, 'palette', searchText],
+    queryKey: keys.palette(repoId, searchText),
     // Metadata only: finding commits by file path is too slow to run per keystroke.
     queryFn: ({ signal }) => api.log(repoId, { limit: 12, q: searchText, paths: false }, signal),
     enabled: searchText.length >= 2 && (!mode || mode.group === 'Commits'),
