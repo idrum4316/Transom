@@ -10,6 +10,7 @@ import type {
   RepoInfo,
   Status,
 } from './types'
+import type { ActionBodies, ActionName } from './actions'
 
 export class ApiError extends Error {
   status: number
@@ -100,6 +101,6 @@ export const api = {
     return request<FileDiff>(repoPath(repo, '/diff?' + q), { signal })
   },
 
-  action: (repo: string, name: string, body?: object) =>
+  action: <K extends ActionName>(repo: string, name: K, body: ActionBodies[K]) =>
     request<ActionResult>(repoPath(repo, '/' + name), post(body)),
 }

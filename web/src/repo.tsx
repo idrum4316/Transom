@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from 'react'
+import type { ActionBodies, ActionName } from './api/actions'
 import { api } from './api/client'
 import type { DiffTarget, Refs, RepoInfo, Status } from './api/types'
 import { branchColors, laneColor, type ColorOf } from './lib/colors'
@@ -50,6 +51,9 @@ export interface RunOptions {
   showOutput?: boolean
 }
 
+/** Which actions are running, by name. */
+export type Busy = Partial<Record<ActionName, boolean>>
+
 interface RepoContextValue {
   repoId: string
   info?: RepoInfo
@@ -61,9 +65,9 @@ interface RepoContextValue {
   /** Lane colour of the checked-out branch. */
   headColor: string
   /** Names of actions currently running, for button spinners. */
-  busy: Record<string, boolean>
+  busy: Busy
   /** Runs a mutating action, reports the outcome and refreshes the data. */
-  run: (action: string, body: object | undefined, opts: RunOptions) => Promise<boolean>
+  run: <K extends ActionName>(action: K, body: ActionBodies[K], opts: RunOptions) => Promise<boolean>
   dialog: DialogState | null
   openDialog: (d: DialogState) => void
   closeDialog: () => void
@@ -113,9 +117,9 @@ export function RepoProvider({ repoId, repos, children }: { repoId: string; repo
     lastRefsHash.current = hash
   }, [status?.refsHash, qc, repoId])
 
-  const [busy, setBusy] = useState<Record<string, boolean>>({})
+  const [busy, setBusy] = useState<Busy>({})
   const run = useCallback(
-    async (action: string, body: object | undefined, opts: RunOptions) => {
+    async <K extends ActionName>(action: K, body: ActionBodies[K], opts: RunOptions) => {
       setBusy((b) => ({ ...b, [action]: true }))
       try {
         const res = await api.action(repoId, action, body)

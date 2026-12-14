@@ -9,6 +9,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -265,6 +266,20 @@ func TestAPI(t *testing.T) {
 		{"POST", base + "/commit", `{"message":""}`, http.StatusBadRequest},
 		{"POST", base + "/commit", `{not json`, http.StatusBadRequest},
 		{"POST", base + "/frobnicate", `{}`, http.StatusBadRequest},
+		// Each action takes only its own fields, and required ones must be there.
+		{"POST", base + "/stash-drop", `{}`, http.StatusBadRequest},
+		{"POST", base + "/stash-drop", ``, http.StatusBadRequest},
+		{"POST", base + "/stash-pop", `{"index":null}`, http.StatusBadRequest},
+		{"POST", base + "/stage", `{}`, http.StatusBadRequest},
+		{"POST", base + "/stage", `{"paths":["a.txt"],"all":true}`, http.StatusBadRequest},
+		{"POST", base + "/stage", `{"paths":["a.txt"],"force":true}`, http.StatusBadRequest},
+		{"POST", base + "/commit", `{}`, http.StatusBadRequest},
+		{"POST", base + "/commit", `{"message":1}`, http.StatusBadRequest},
+		{"POST", base + "/commit", `{"message":"x"} {}`, http.StatusBadRequest},
+		{"POST", base + "/checkout", `{"ref":"main"}`, http.StatusBadRequest},
+		{"POST", base + "/reset", `{"ref":"HEAD"}`, http.StatusBadRequest},
+		{"POST", base + "/merge", `{}`, http.StatusBadRequest},
+		{"POST", base + "/fetch", `{"all":true}`, http.StatusBadRequest},
 		{"POST", base + "/checkout", `{"ref":"no-such-branch","kind":"branch"}`, http.StatusUnprocessableEntity},
 		{"GET", "/api/repos/unknown/status", "", http.StatusNotFound},
 		{"GET", "/api/nope", "", http.StatusNotFound},
@@ -272,7 +287,72 @@ func TestAPI(t *testing.T) {
 	for _, c := range checks {
 		code, body, _ := f.do(c.method, c.path, c.body)
 		if code != c.want || !strings.Contains(body, `"error"`) {
-			t.Errorf("%s %s: %d %s, want %d with an error message", c.method, c.path, code, body, c.want)
+			t.Errorf("%s %s %s: %d %s, want %d with an error message", c.method, c.path, c.body, code, body, c.want)
+		}
+	}
+}
+
+func TestStashDropNeedsIndex(t *testing.T) {
+	f := newFixture(t, "")
+	base := "/api/repos/" + f.id
+	if err := os.WriteFile(filepath.Join(f.repo, "a.txt"), []byte("changed\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if code, body, _ := f.do("POST", base+"/stash", `{"message":"keep me"}`); code != http.StatusOK {
+		t.Fatalf("stash: %d %s", code, body)
+	}
+	stashes := func() string {
+		t.Helper()
+		cmd := exec.Command("git", "stash", "list")
+		cmd.Dir = f.repo
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+
+	// Without an index nothing is dropped, rather than the newest stash.
+	for _, body := range []string{`{}`, ``} {
+		if code, resp, _ := f.do("POST", base+"/stash-drop", body); code != http.StatusBadRequest || !strings.Contains(resp, "missing index") {
+			t.Errorf("stash-drop %q: %d %s, want 400 missing index", body, code, resp)
+		}
+	}
+	if !strings.Contains(stashes(), "keep me") {
+		t.Fatal("stash-drop without an index dropped a stash")
+	}
+	if code, body, _ := f.do("POST", base+"/stash-drop", `{"index":0}`); code != http.StatusOK {
+		t.Fatalf("stash-drop index 0: %d %s", code, body)
+	}
+	if list := stashes(); list != "" {
+		t.Errorf("stash list after drop = %q", list)
+	}
+}
+
+// The client names every action in ActionBodies; a name only one side knows
+// would fail at runtime.
+func TestActionNamesMatchClient(t *testing.T) {
+	src, err := os.ReadFile(filepath.Join("..", "..", "web", "src", "api", "actions.ts"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, rest, ok := strings.Cut(string(src), "export interface ActionBodies {")
+	block, _, ok2 := strings.Cut(rest, "\n}")
+	if !ok || !ok2 {
+		t.Fatal("ActionBodies interface not found in web/src/api/actions.ts")
+	}
+	client := map[string]bool{}
+	for _, m := range regexp.MustCompile(`(?m)^  '?([a-z-]+)'?\??:`).FindAllStringSubmatch(block, -1) {
+		client[m[1]] = true
+	}
+	for name := range actions {
+		if !client[name] {
+			t.Errorf("action %q is missing from ActionBodies", name)
+		}
+	}
+	for name := range client {
+		if actions[name] == nil {
+			t.Errorf("ActionBodies has %q, which the server does not know", name)
 		}
 	}
 }
