@@ -1,0 +1,14 @@
+jobs:
+  backend:
+    run: |
+      go vet ./...
+      go test ./...
+    timeout: 10m
+  frontend:
+    run: |
+      cd web
+      npm ci
+      npm run typecheck
+      npm run lint
+      npm test
+    timeout: 10m
