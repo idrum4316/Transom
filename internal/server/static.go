@@ -86,7 +86,7 @@ func (h *staticHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		if a = h.load("index.html"); a == nil {
-			http.Error(w, "gitweb: the frontend is not built into this binary. Run `make build`.", http.StatusServiceUnavailable)
+			http.Error(w, "transom: the frontend is not built into this binary. Run `make build`.", http.StatusServiceUnavailable)
 			return
 		}
 	}

@@ -12,7 +12,7 @@ import (
 	"regexp"
 	"sync"
 
-	"gitweb/internal/git"
+	"transom/internal/git"
 )
 
 // RepoInfo identifies a repository the server knows about.

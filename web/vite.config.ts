@@ -5,7 +5,7 @@ import react from '@vitejs/plugin-react'
 import { defineConfig } from 'vite'
 
 // The Go server listens here during development; see `make dev`.
-const backend = process.env.GITWEB_BACKEND ?? 'http://127.0.0.1:7420'
+const backend = process.env.TRANSOM_BACKEND ?? 'http://127.0.0.1:7420'
 
 // https://vite.dev/config/
 export default defineConfig({

@@ -8,7 +8,7 @@ export interface Prefs {
   hideWhitespace: boolean
 }
 
-const KEY = 'gitweb.prefs'
+const KEY = 'transom.prefs'
 const defaults: Prefs = { theme: 'gray', diffLayout: 'split', hideWhitespace: false }
 
 function load(): Prefs {

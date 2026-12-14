@@ -26,7 +26,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetch('/api' + path, init)
   } catch {
-    throw new ApiError(0, 'Cannot reach the gitweb server. Is it still running?')
+    throw new ApiError(0, 'Cannot reach the transom server. Is it still running?')
   }
   if (res.status === 401) {
     // The access cookie is gone or the token changed; the server answers a

@@ -9,7 +9,7 @@ import (
 	"strings"
 )
 
-const cookieName = "gitweb_token"
+const cookieName = "transom_token"
 
 func (s *server) validToken(t string) bool {
 	return subtle.ConstantTimeCompare([]byte(t), []byte(s.opts.Token)) == 1
@@ -36,7 +36,7 @@ func (s *server) authenticate(next http.Handler) http.Handler {
 			// API is the browser's same-origin policy, which DNS rebinding
 			// defeats. Refusing unknown Host names closes that hole.
 			if !s.hostAllowed(r.Host) {
-				http.Error(w, "gitweb: host "+r.Host+" is not allowed; start gitweb with -allow-host", http.StatusForbidden)
+				http.Error(w, "transom: host "+r.Host+" is not allowed; start transom with -allow-host", http.StatusForbidden)
 				return
 			}
 			next.ServeHTTP(w, r)
@@ -108,7 +108,7 @@ func loginPage(w http.ResponseWriter, problem string) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>gitweb — sign in</title>
+<title>transom — sign in</title>
 <style>
 body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0E0E0F;color:#ECECEE;font:14px/1.5 system-ui,sans-serif}
 form{width:min(420px,calc(100vw - 32px));padding:24px;border:1px solid #2A2A2D;border-radius:14px;background:#18181A;box-sizing:border-box}
@@ -123,8 +123,8 @@ button{margin-top:14px;width:100%;height:38px;border:0;border-radius:8px;backgro
 </head>
 <body>
 <form method="post" action="/login">
-<h1>gitweb</h1>
-<p>Open the URL printed when gitweb started, or paste its access token. Run <code>gitweb -print-token</code> on the server to see it again.</p>
+<h1>transom</h1>
+<p>Open the URL printed when transom started, or paste its access token. Run <code>transom -print-token</code> on the server to see it again.</p>
 ` + note + `
 <label for="token">Access token</label>
 <input id="token" name="token" type="password" autocomplete="current-password" autofocus required>

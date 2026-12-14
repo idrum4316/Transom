@@ -1,4 +1,4 @@
-# gitweb
+# transom
 
 A graphical git client that runs on your server and opens in your browser.
 Start it in a repository on a headless machine and you get a commit graph,
@@ -13,7 +13,7 @@ machine, and the React frontend is compiled in.
 Needs Go 1.25+ and Node 22+ to build; only `git` (2.23+) to run.
 
 ```sh
-make build        # frontend, then ./gitweb with it embedded
+make build        # frontend, then ./transom with it embedded
 make test         # Go and frontend tests
 ```
 
@@ -27,17 +27,17 @@ GOOS=linux GOARCH=arm64 make build
 
 ```sh
 cd ~/src/my-project
-gitweb
+transom
 ```
 
 ```
-gitweb v0.1.0
+transom v0.1.0
   repository  /home/you/src/my-project
   listening   http://127.0.0.1:7420/?token=3f9c…
   from afar   ssh -L 7420:127.0.0.1:7420 <this-host>, then open the URL above
 ```
 
-gitweb listens on localhost only. From your own machine, forward the port over
+transom listens on localhost only. From your own machine, forward the port over
 SSH and open the printed URL. The token in it is exchanged for a cookie on the
 first visit, so bookmark the plain `http://localhost:7420/` afterwards.
 
@@ -45,7 +45,7 @@ You can also name repositories to open, and any repository you open is
 remembered for next time:
 
 ```sh
-gitweb ~/src/api ~/src/web
+transom ~/src/api ~/src/web
 ```
 
 More repositories can be opened from the repository menu in the top left,
@@ -64,11 +64,11 @@ which completes directory names on the server as you type.
 
 ### Access and safety
 
-Anyone who can use gitweb can run git as you: push, reset, discard changes.
+Anyone who can use transom can run git as you: push, reset, discard changes.
 So by default every request needs the access token. It is generated on first
-run and stored, readable only by you, in `~/.config/gitweb/state.json`.
+run and stored, readable only by you, in `~/.config/transom/state.json`.
 
-To reach gitweb without a tunnel, listen on another interface
+To reach transom without a tunnel, listen on another interface
 (`-addr 0.0.0.0:7420`). Traffic is plain HTTP, so do this only on a network
 you trust, or put a TLS-terminating proxy in front.
 
@@ -76,7 +76,7 @@ you trust, or put a TLS-terminating proxy in front.
 requests whose `Host` is not localhost or an IP address are then refused, to
 keep web pages from reaching the API through DNS rebinding.
 
-In both modes, writes are accepted only from gitweb's own pages.
+In both modes, writes are accepted only from transom's own pages.
 
 ## What it does
 
@@ -108,7 +108,7 @@ a tab for them; that needs a forge integration and is left out).
 ```sh
 make dev            # API on :7420, Vite with hot reload on http://localhost:5173
 make dev REPO=~/src/some-repo
-make demo           # sample repository in /tmp/gitweb-demo
+make demo           # sample repository in /tmp/transom-demo
 ```
 
 ```

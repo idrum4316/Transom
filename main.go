@@ -1,4 +1,4 @@
-// Command gitweb serves a graphical git client for the repositories on this
+// Command transom serves a graphical git client for the repositories on this
 // machine. The web frontend is embedded, so the binary is all there is to
 // deploy.
 package main
@@ -19,20 +19,20 @@ import (
 	"syscall"
 	"time"
 
-	"gitweb/internal/server"
-	"gitweb/web"
+	"transom/internal/server"
+	"transom/web"
 )
 
 // version is set at build time with -ldflags.
 var version = "dev"
 
 func usage() {
-	fmt.Fprintf(flag.CommandLine.Output(), `gitweb %s — a graphical git client served over HTTP
+	fmt.Fprintf(flag.CommandLine.Output(), `transom %s — a graphical git client served over HTTP
 
 Usage:
-  gitweb [flags] [repository ...]
+  transom [flags] [repository ...]
 
-With no repository given, gitweb opens the one containing the current
+With no repository given, transom opens the one containing the current
 directory. Repositories opened before are remembered.
 
 Flags:
@@ -42,7 +42,7 @@ Flags:
 
 func main() {
 	log.SetFlags(0)
-	log.SetPrefix("gitweb: ")
+	log.SetPrefix("transom: ")
 
 	addr := flag.String("addr", "127.0.0.1:7420", "address to listen on")
 	noAuth := flag.Bool("no-auth", false, "do not require the access token (only safe on a trusted, single-user machine)")
@@ -55,7 +55,7 @@ func main() {
 	flag.Parse()
 
 	if *showVersion {
-		fmt.Println("gitweb", version)
+		fmt.Println("transom", version)
 		return
 	}
 	if _, err := exec.LookPath("git"); err != nil {
@@ -68,7 +68,7 @@ func main() {
 		if err != nil {
 			log.Fatalf("locating the config directory: %v (use -state-dir)", err)
 		}
-		dir = filepath.Join(cfg, "gitweb")
+		dir = filepath.Join(cfg, "transom")
 	}
 	registry, err := server.LoadRegistry(filepath.Join(dir, "state.json"))
 	if err != nil {
@@ -92,7 +92,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	fmt.Printf("gitweb %s\n", version)
+	fmt.Printf("transom %s\n", version)
 
 	// Repositories named on the command line must open; the current
 	// directory is only a convenience and may not be a repository at all.

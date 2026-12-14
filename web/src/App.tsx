@@ -13,7 +13,7 @@ import { StatusBar } from './components/StatusBar'
 import { keys, RepoProvider, useRepo } from './repo'
 import { Toaster } from './state/toast'
 
-const LAST_REPO = 'gitweb.lastRepo'
+const LAST_REPO = 'transom.lastRepo'
 
 function useMeta() {
   return useQuery({ queryKey: keys.meta, queryFn: api.meta, staleTime: 60_000 })
@@ -31,11 +31,11 @@ function Centered({ children }: { children: ReactNode }) {
 function Home() {
   const meta = useMeta()
   if (meta.isPending) return <Centered>Loading…</Centered>
-  if (meta.isError) return <Centered>Could not reach the gitweb server: {meta.error.message}</Centered>
+  if (meta.isError) return <Centered>Could not reach the transom server: {meta.error.message}</Centered>
 
   const { repos, defaultRepo } = meta.data
   const last = localStorage.getItem(LAST_REPO)
-  // The repository gitweb was started in wins, then the one used last.
+  // The repository transom was started in wins, then the one used last.
   const target =
     repos.find((r) => r.id === defaultRepo) ?? repos.find((r) => r.id === last) ?? repos[repos.length - 1]
   if (target) return <Navigate to={`/r/${encodeURIComponent(target.id)}/history`} replace />
@@ -45,7 +45,7 @@ function Home() {
       <div className="rounded-[14px] border border-line bg-panel2 p-5">
         <h1 className="m-0 text-[17px] font-semibold">Open a repository</h1>
         <p className="mt-2 mb-4 text-[13px] leading-relaxed text-muted">
-          gitweb was not started inside a git repository. Pick one on the server to get going.
+          transom was not started inside a git repository. Pick one on the server to get going.
         </p>
         <OpenRepoForm />
       </div>
@@ -91,11 +91,11 @@ function RepoRoute() {
     if (!known) return
     localStorage.setItem(LAST_REPO, repoId)
     const name = meta.data?.repos.find((r) => r.id === repoId)?.name
-    document.title = name ? `${name} — gitweb` : 'gitweb'
+    document.title = name ? `${name} — transom` : 'transom'
   }, [known, repoId, meta.data])
 
   if (meta.isPending) return <Centered>Loading…</Centered>
-  if (meta.isError) return <Centered>Could not reach the gitweb server: {meta.error.message}</Centered>
+  if (meta.isError) return <Centered>Could not reach the transom server: {meta.error.message}</Centered>
   if (!known) {
     return (
       <Centered>

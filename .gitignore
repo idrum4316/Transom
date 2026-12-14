@@ -1,5 +1,5 @@
 # Build output
-/gitweb
+/transom
 /web/dist/*
 !/web/dist/.gitkeep
 

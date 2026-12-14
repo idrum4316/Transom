@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds a small repository with several branches, a merge, tags, a remote, a
-# stash and uncommitted changes. Handy for trying gitweb and for screenshots.
+# stash and uncommitted changes. Handy for trying transom and for screenshots.
 #
 #   scripts/demo-repo.sh /tmp/demo     # creates /tmp/demo/atlas-web
 set -euo pipefail

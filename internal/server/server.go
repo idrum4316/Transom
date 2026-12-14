@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"gitweb/internal/git"
+	"transom/internal/git"
 )
 
 const (
