@@ -24,7 +24,7 @@ export function useActions() {
       pull: (mode: '' | 'rebase' | 'ff-only' = '') =>
         run('pull', { mode }, { ok: 'Pulled', showOutput: true, fail: 'Pull failed' }),
 
-      push: () => run('push', undefined, { ok: `Pushed ${target}`, fail: 'Push failed' }),
+      push: () => run('push', {}, { ok: `Pushed ${target}`, fail: 'Push failed' }),
 
       forcePush: () =>
         openDialog({
