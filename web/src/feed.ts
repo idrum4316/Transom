@@ -44,6 +44,12 @@ const REOPEN_MS = 10_000
  * onLive reports when the feed connects and drops. The browser reconnects
  * after a dropped connection by itself; a stream the server refused is
  * reopened after a while.
+ *
+ * The stream is closed while the tab is hidden and reopened when it is
+ * shown, whose first event then says what changed meanwhile. Over HTTP/1.1
+ * browsers allow about six connections per host, so open streams in
+ * background tabs would otherwise leave none for requests. Polling does not
+ * stand in while hidden, as queries do not poll in background tabs.
  */
 export function followChanges(
   repoId: string,
@@ -54,6 +60,13 @@ export function followChanges(
   let source: EventSource | undefined
   let timer: ReturnType<typeof setTimeout> | undefined
   let stopped = false
+
+  const close = () => {
+    clearTimeout(timer)
+    source?.close()
+    source = undefined
+    onLive(false)
+  }
 
   const open = () => {
     const es = new EventSource(api.eventsUrl(repoId))
@@ -68,15 +81,22 @@ export function followChanges(
     }
     es.onerror = () => {
       onLive(false)
-      if (es.readyState === EventSource.CLOSED && !stopped) timer = setTimeout(open, REOPEN_MS)
+      if (es.readyState === EventSource.CLOSED && !stopped && source === es) timer = setTimeout(open, REOPEN_MS)
     }
   }
-  open()
+
+  const hidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden'
+  const onVisibility = () => {
+    if (stopped) return
+    if (hidden()) close()
+    else if (!source) open()
+  }
+  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility)
+  if (!hidden()) open()
 
   return () => {
     stopped = true
-    clearTimeout(timer)
-    source?.close()
-    onLive(false)
+    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility)
+    close()
   }
 }

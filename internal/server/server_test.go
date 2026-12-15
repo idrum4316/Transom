@@ -23,6 +23,7 @@ const testToken = "s3cret-token"
 type fixture struct {
 	t    *testing.T
 	srv  *httptest.Server
+	s    *server
 	repo string
 	id   string
 }
@@ -75,9 +76,10 @@ func newFixture(t *testing.T, token string) *fixture {
 		"index.html":       {Data: []byte("<!doctype html><title>app</title>")},
 		"assets/app-1a.js": {Data: []byte("console.log('app')")},
 	}
-	srv := httptest.NewServer(New(Options{Registry: reg, Token: token, Assets: assets, DefaultRepo: info.ID, Version: "test"}))
+	s := newServer(Options{Registry: reg, Token: token, Assets: assets, DefaultRepo: info.ID, Version: "test"})
+	srv := httptest.NewServer(s.handler())
 	t.Cleanup(srv.Close)
-	return &fixture{t: t, srv: srv, repo: repo, id: info.ID}
+	return &fixture{t: t, srv: srv, s: s, repo: repo, id: info.ID}
 }
 
 type reqOpt func(*http.Request)

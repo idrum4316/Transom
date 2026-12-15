@@ -88,6 +88,16 @@ func TestFeed(t *testing.T) {
 
 func TestEventsEndpoint(t *testing.T) {
 	f := newFixture(t, testToken)
+	// With an interval far longer than next waits, every change after the
+	// first can only arrive because something poked the watcher.
+	f.s.feed.interval = time.Hour
+	origin := t.TempDir()
+	f.git(origin, "init", "-q", "--bare", "-b", "main")
+	f.git(f.repo, "remote", "add", "origin", origin)
+	other := t.TempDir()
+	f.git(other, "clone", "-q", origin, ".")
+	f.git(other, "commit", "-q", "--allow-empty", "-m", "theirs")
+	f.git(other, "push", "-q", "origin", "main")
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	req, _ := http.NewRequestWithContext(ctx, "GET", f.srv.URL+"/api/repos/"+f.id+"/events", nil)
@@ -123,17 +133,20 @@ func TestEventsEndpoint(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(f.repo, "new.txt"), []byte("x\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	// Staging pokes the watcher, so the change is announced without
-	// waiting for the next interval.
-	start := time.Now()
+	// An action pokes the watcher.
 	if code, body, _ := f.do("POST", "/api/repos/"+f.id+"/stage", `{"all":true}`, bearer); code != http.StatusOK {
 		t.Fatalf("stage: %d %s", code, body)
 	}
-	if c := next(t, events); c.WorktreeHash == first.WorktreeHash {
-		t.Errorf("staging did not change worktreeHash: %+v", c)
+	staged := next(t, events)
+	if staged.WorktreeHash == first.WorktreeHash {
+		t.Errorf("staging did not change worktreeHash: %+v", staged)
 	}
-	if took := time.Since(start); took > feedInterval {
-		t.Errorf("change took %v to arrive", took)
+
+	// So does a job when it finishes.
+	code, body, _ := f.do("POST", "/api/repos/"+f.id+"/fetch", `{}`, bearer)
+	f.job(code, body, http.StatusAccepted)
+	if c := next(t, events); c.RefsHash == staged.RefsHash {
+		t.Errorf("fetching did not change refsHash: %+v", c)
 	}
 
 	if code, _, _ := f.do("GET", "/api/repos/nope/events", "", bearer); code != http.StatusNotFound {

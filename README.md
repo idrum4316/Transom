@@ -133,4 +133,7 @@ repository's `refsHash` or `worktreeHash` (both also in `status`) moves. One
 watcher per repository runs `git status` every couple of seconds while any tab
 follows it, however many do; the client reloads only what a changed hash
 covers, and falls back to polling while the stream is down (see
-`internal/server/feed.go` and `web/src/feed.ts`).
+`internal/server/feed.go` and `web/src/feed.ts`). Each visible tab holds one
+stream open. Over plain HTTP/1.1 browsers allow only about six connections
+per host, so tabs close their stream while hidden; with six or more visible
+windows on one server, further requests queue behind the streams.
