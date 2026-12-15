@@ -16,6 +16,9 @@ export type DiffLineKind = 'ctx' | 'add' | 'del'
 /** Failures the client may handle specially; see ErrorResponse.code. */
 export type ErrorCode = 'push-rejected' | 'branch-not-merged'
 
+/** Where a job is: running, or how it ended. */
+export type JobState = 'running' | 'done' | 'failed' | 'canceled'
+
 /** RepoInfo identifies a repository the server knows about. */
 export interface RepoInfo {
   id: string
@@ -249,4 +252,29 @@ export interface ErrorResponse {
   error: string
   /** Code is set on failures the client may want to handle specially. */
   code?: ErrorCode
+}
+
+/**
+ * Job is a network operation (fetch, pull or push) running in the
+ * background. Starting one answers with it; it is followed and cancelled
+ * under /api/repos/{repo}/jobs/{id}.
+ */
+export interface Job {
+  id: string
+  action: string
+  /** State is running until the job is done, failed or canceled. */
+  state: JobState
+  /** Version goes up whenever anything else here changes. */
+  version: number
+  /**
+   * Progress is the last line of progress git reported, such as
+   * "Receiving objects:  45% (450/1000), 1.20 MiB | 2.00 MiB/s".
+   */
+  progress: string
+  /** Percent is the percentage in Progress, when it has one. */
+  percent?: number
+  /** Output is what git printed, once the job is done. */
+  output: string
+  /** Error says why a failed job failed, as an error response would. */
+  error?: ErrorResponse
 }

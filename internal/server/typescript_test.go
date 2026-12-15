@@ -32,6 +32,7 @@ Regenerate with "make types" after changing them.`,
 	g.Enum("RefType", "A local branch (head), remote-tracking branch or tag.", git.RefTypes...)
 	g.Enum("DiffLineKind", "Context, added or deleted.", git.DiffLineKinds...)
 	g.Enum("ErrorCode", "Failures the client may handle specially; see ErrorResponse.code.", git.ErrorCodes...)
+	g.Enum("JobState", "Where a job is: running, or how it ended.", JobStates...)
 
 	// One per response, in the order of the routes in New.
 	g.Type(Meta{})
@@ -43,6 +44,7 @@ Regenerate with "make types" after changing them.`,
 	g.Type(git.CommitDetail{})
 	g.Type(git.FileDiff{})
 	g.Type(ActionResult{})
+	g.Type(Job{})
 	g.Type(ErrorResponse{})
 
 	out, err := g.Generate()

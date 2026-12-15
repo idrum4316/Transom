@@ -14,23 +14,29 @@ import (
 	"transom/internal/git"
 )
 
-// action runs one mutating git operation. It decodes its own request body,
-// so each action accepts exactly the fields it uses and can tell a missing
-// field from a zero value.
+// action prepares one mutating git operation from its request body. It
+// decodes the body itself, so each action accepts exactly the fields it uses
+// and can tell a missing field from a zero value. A malformed body is
+// refused here, before anything runs.
 //
 // The names and bodies here must match ActionBodies in
 // web/src/api/actions.ts; TestActionNamesMatchClient checks the names.
-type action func(ctx context.Context, repo *git.Repo, body json.RawMessage) (string, error)
+type action func(body json.RawMessage) (operation, error)
 
-// withBody returns an action that decodes its body strictly into T before
-// calling fn.
+// operation runs a prepared action and returns what git printed.
+type operation func(ctx context.Context, repo *git.Repo) (string, error)
+
+// withBody returns an action that decodes its body strictly into T, and
+// whose operation calls fn with it.
 func withBody[T any](fn func(ctx context.Context, repo *git.Repo, req T) (string, error)) action {
-	return func(ctx context.Context, repo *git.Repo, body json.RawMessage) (string, error) {
+	return func(body json.RawMessage) (operation, error) {
 		var req T
 		if err := decodeStrict(body, &req); err != nil {
-			return "", err
+			return nil, err
 		}
-		return fn(ctx, repo, req)
+		return func(ctx context.Context, repo *git.Repo) (string, error) {
+			return fn(ctx, repo, req)
+		}, nil
 	}
 }
 
@@ -93,6 +99,12 @@ func resolve(name string) action {
 		return repo.Resolve(ctx, name)
 	})
 }
+
+// jobActions are the actions that talk to a remote, and so may take minutes
+// or hang. Rather than answering when git is done, they start a job and
+// answer 202 Accepted with it straight away; see jobs.go. They must match
+// jobActions in web/src/api/actions.ts.
+var jobActions = map[string]bool{"fetch": true, "pull": true, "push": true}
 
 var actions = map[string]action{
 	"stage": withBody(func(ctx context.Context, repo *git.Repo, req pathsOrAll) (string, error) {
@@ -238,7 +250,14 @@ func (s *server) handleAction(ctx context.Context, repo *git.Repo, w http.Respon
 	if err != nil {
 		return nil, err
 	}
-	out, err := act(ctx, repo, body)
+	op, err := act(body)
+	if err != nil {
+		return nil, err
+	}
+	if jobActions[name] {
+		return accepted{s.jobs.start(r.PathValue("repo"), name, repo, op)}, nil
+	}
+	out, err := op(ctx, repo)
 	if err != nil {
 		return nil, err
 	}

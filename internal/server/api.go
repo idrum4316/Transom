@@ -37,6 +37,38 @@ type ActionResult struct {
 	Output string `json:"output"`
 }
 
+// Values of Job.State.
+const (
+	JobRunning  = "running"
+	JobDone     = "done"
+	JobFailed   = "failed"
+	JobCanceled = "canceled"
+)
+
+// JobStates lists every Job constant.
+var JobStates = []string{JobRunning, JobDone, JobFailed, JobCanceled}
+
+// Job is a network operation (fetch, pull or push) running in the
+// background. Starting one answers with it; it is followed and cancelled
+// under /api/repos/{repo}/jobs/{id}.
+type Job struct {
+	ID     string `json:"id"`
+	Action string `json:"action"`
+	// State is running until the job is done, failed or canceled.
+	State string `json:"state" ts:"JobState"`
+	// Version goes up whenever anything else here changes.
+	Version int `json:"version"`
+	// Progress is the last line of progress git reported, such as
+	// "Receiving objects:  45% (450/1000), 1.20 MiB | 2.00 MiB/s".
+	Progress string `json:"progress"`
+	// Percent is the percentage in Progress, when it has one.
+	Percent *int `json:"percent,omitempty"`
+	// Output is what git printed, once the job is done.
+	Output string `json:"output"`
+	// Error says why a failed job failed, as an error response would.
+	Error *ErrorResponse `json:"error,omitempty"`
+}
+
 // OK answers a request that has nothing else to say.
 type OK struct {
 	OK bool `json:"ok"`

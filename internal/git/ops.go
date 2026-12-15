@@ -214,13 +214,14 @@ func (r *Repo) DeleteTag(ctx context.Context, name string) (string, error) {
 	return r.write(ctx, nil, "tag", "-d", "--", name)
 }
 
-// Fetch updates every remote and prunes branches deleted upstream.
+// Fetch updates every remote and prunes branches deleted upstream. It
+// reports progress to the context's Progress; see WithProgress.
 func (r *Repo) Fetch(ctx context.Context) (string, error) {
-	return r.write(ctx, nil, "fetch", "--all", "--prune")
+	return r.network(ctx, "fetch", "--all", "--prune")
 }
 
 // Pull integrates the upstream branch. Mode is "" (follow git config),
-// "rebase" or "ff-only".
+// "rebase" or "ff-only". It reports progress like Fetch.
 func (r *Repo) Pull(ctx context.Context, mode string) (string, error) {
 	args := []string{"pull"}
 	switch mode {
@@ -232,11 +233,12 @@ func (r *Repo) Pull(ctx context.Context, mode string) (string, error) {
 	default:
 		return "", invalidf("bad pull mode %q", mode)
 	}
-	return r.write(ctx, nil, args...)
+	return r.network(ctx, args...)
 }
 
 // Push publishes the current branch. A branch without an upstream is pushed
-// to origin (or the only remote) and set to track it.
+// to origin (or the only remote) and set to track it. It reports progress
+// like Fetch.
 func (r *Repo) Push(ctx context.Context, force bool) (string, error) {
 	args := []string{"push"}
 	if force {
@@ -256,7 +258,7 @@ func (r *Repo) Push(ctx context.Context, force bool) (string, error) {
 		}
 		args = append(args, "--set-upstream", remote, st.Branch)
 	}
-	out, err := r.write(ctx, nil, args...)
+	out, err := r.network(ctx, args...)
 	var ge *Error
 	if errors.As(err, &ge) && pushRejected(ge.Stderr) {
 		ge.Code = CodePushRejected
