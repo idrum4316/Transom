@@ -1,4 +1,6 @@
-import '@fontsource-variable/inter/wght.css'
+// Weight and optical-size axes: Inter's small-size cut is easier to read at
+// the 11–13px the interface mostly uses.
+import '@fontsource-variable/inter/opsz.css'
 import '@fontsource-variable/jetbrains-mono/wght.css'
 import './styles.css'
 

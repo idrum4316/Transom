@@ -83,6 +83,22 @@ html[data-theme='light'] {
   --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
 }
 
+/*
+ * Type scale. Every font size comes from here, as text-label … text-heading
+ * in markup and var(--text-label) … in this file; Tailwind's own sizes are
+ * switched off so no other size creeps in. JetBrains Mono looks larger than
+ * Inter at the same size, so monospace text sits one step below the sans text
+ * beside it.
+ */
+@theme static {
+  --text-*: initial;
+  --text-label: 11px; /* uppercase labels, chips, badges, line numbers, secondary mono */
+  --text-small: 12px; /* secondary text, metadata, code */
+  --text-body: 13px; /* default UI text */
+  --text-title: 15px; /* dialog titles, empty states */
+  --text-heading: 18px; /* page and commit titles */
+}
+
 @layer base {
   *,
   ::before,
@@ -102,8 +118,14 @@ html[data-theme='light'] {
     background: var(--bg);
     color: var(--text);
     font-family: var(--font-sans);
-    font-size: 13px;
+    font-size: var(--text-body);
+  }
+
+  /* Greyscale smoothing keeps light-on-dark text from looking heavy; on the
+     light theme it would make dark text look thin, so leave that alone. */
+  html:not([data-theme='light']) body {
     -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
   }
 
   button:not(:disabled),
@@ -154,7 +176,7 @@ html[data-theme='light'] {
     border-radius: 8px;
     border: 1px solid var(--line);
     background: var(--panel2);
-    font-size: 13px;
+    font-size: var(--text-body);
     font-weight: 500;
     white-space: nowrap;
     color: var(--text);
@@ -189,7 +211,8 @@ html[data-theme='light'] {
     padding: 0 4px;
     border-radius: 9px;
     background: color-mix(in srgb, currentColor 18%, transparent);
-    font-size: 11px;
+    font-size: var(--text-label);
+    font-variant-numeric: tabular-nums;
   }
 
   /* Small square icon button */
@@ -209,7 +232,7 @@ html[data-theme='light'] {
 
   /* Sidebar */
   .side-h {
-    font-size: 11px;
+    font-size: var(--text-label);
     font-weight: 600;
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -226,7 +249,7 @@ html[data-theme='light'] {
     padding: 0 10px;
     border-radius: 7px;
     text-align: left;
-    font-size: 13px;
+    font-size: var(--text-body);
     color: var(--text);
     text-decoration: none;
     min-width: 0;
@@ -248,7 +271,8 @@ html[data-theme='light'] {
   }
   .meta {
     margin-left: auto;
-    font-size: 11.5px;
+    font-size: var(--text-small);
+    font-variant-numeric: tabular-nums;
     color: var(--muted);
     white-space: nowrap;
     flex: none;
@@ -268,7 +292,7 @@ html[data-theme='light'] {
     height: 32px;
     padding: 0 10px;
     text-align: left;
-    font-size: 11px;
+    font-size: var(--text-label);
     font-weight: 600;
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -311,7 +335,7 @@ html[data-theme='light'] {
     height: 20px;
     padding: 0 7px;
     border-radius: 5px;
-    font-size: 11.5px;
+    font-size: var(--text-label);
     font-weight: 600;
     white-space: nowrap;
     flex: none;
@@ -345,7 +369,7 @@ html[data-theme='light'] {
     border-radius: 50%;
     background: var(--chip);
     color: var(--text);
-    font-size: 10px;
+    font-size: var(--text-label);
     font-weight: 600;
     flex: none;
   }
@@ -361,7 +385,7 @@ html[data-theme='light'] {
     height: 34px;
     padding: 0 10px;
     border-radius: 7px;
-    font-size: 12.5px;
+    font-size: var(--text-body);
     color: var(--text);
     text-decoration: none;
     min-width: 0;
@@ -397,7 +421,7 @@ html[data-theme='light'] {
     padding: 0 10px;
     border-radius: 999px;
     border: 1px solid var(--line);
-    font-size: 12px;
+    font-size: var(--text-small);
     font-weight: 500;
     white-space: nowrap;
   }
@@ -415,7 +439,7 @@ html[data-theme='light'] {
     height: 32px;
     padding: 0 12px;
     border-radius: 7px;
-    font-size: 13px;
+    font-size: var(--text-body);
     font-weight: 500;
     color: var(--muted);
     display: inline-flex;
@@ -439,7 +463,8 @@ html[data-theme='light'] {
     border-radius: 9px;
     background: var(--chip);
     color: var(--text);
-    font-size: 11px;
+    font-size: var(--text-label);
+    font-variant-numeric: tabular-nums;
     font-weight: 600;
     flex: none;
     white-space: nowrap;
@@ -449,7 +474,7 @@ html[data-theme='light'] {
   .g {
     display: grid;
     font-family: var(--font-mono);
-    font-size: 12px;
+    font-size: var(--text-small);
     tab-size: 4;
   }
   .g.split {
@@ -468,7 +493,7 @@ html[data-theme='light'] {
     text-align: right;
     padding-right: 12px;
     color: var(--muted);
-    font-size: 11px;
+    font-size: var(--text-label);
     user-select: none;
   }
   .cd {
@@ -502,7 +527,7 @@ html[data-theme='light'] {
   .g button.hunk {
     text-align: left;
     font: inherit;
-    font-size: 12px;
+    font-size: var(--text-small);
     min-height: 21px;
     line-height: 21px;
     padding-left: 10px;
@@ -513,7 +538,7 @@ html[data-theme='light'] {
   .seg {
     height: 32px;
     padding: 0 12px;
-    font-size: 12.5px;
+    font-size: var(--text-body);
     font-weight: 500;
     color: var(--muted);
     border-radius: 7px;
@@ -532,7 +557,7 @@ html[data-theme='light'] {
     height: 40px;
     padding: 0 12px;
     border-radius: 8px;
-    font-size: 13.5px;
+    font-size: var(--text-body);
     color: var(--text);
     min-width: 0;
   }
@@ -542,7 +567,7 @@ html[data-theme='light'] {
     font-weight: 700;
   }
   .pg {
-    font-size: 11px;
+    font-size: var(--text-label);
     font-weight: 600;
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -552,7 +577,7 @@ html[data-theme='light'] {
   }
   .kbd {
     font-family: var(--font-mono);
-    font-size: 11px;
+    font-size: var(--text-label);
     min-width: 20px;
     height: 20px;
     padding: 0 5px;
@@ -576,7 +601,7 @@ html[data-theme='light'] {
     border-radius: 10px;
     background: var(--panel2);
     box-shadow: var(--shadow);
-    font-size: 13px;
+    font-size: var(--text-body);
     z-index: 50;
   }
   .mi {
@@ -620,7 +645,7 @@ html[data-theme='light'] {
   }
   .mlabel {
     padding: 6px 10px 4px;
-    font-size: 11px;
+    font-size: var(--text-label);
     font-weight: 600;
     letter-spacing: 0.06em;
     text-transform: uppercase;
@@ -651,7 +676,7 @@ html[data-theme='light'] {
   }
   .dialog h2 {
     margin: 0;
-    font-size: 15px;
+    font-size: var(--text-title);
     font-weight: 600;
   }
   .field {
@@ -663,7 +688,7 @@ html[data-theme='light'] {
     background: var(--bg);
     color: var(--text);
     font: inherit;
-    font-size: 13px;
+    font-size: var(--text-body);
   }
   textarea.field {
     height: auto;
@@ -677,7 +702,7 @@ html[data-theme='light'] {
   .label {
     display: block;
     margin-bottom: 6px;
-    font-size: 12px;
+    font-size: var(--text-small);
     font-weight: 600;
     color: var(--muted);
   }
@@ -685,7 +710,7 @@ html[data-theme='light'] {
     display: flex;
     align-items: center;
     gap: 8px;
-    font-size: 13px;
+    font-size: var(--text-body);
   }
   .check input {
     width: 15px;
@@ -703,14 +728,14 @@ html[data-theme='light'] {
     border-radius: 10px;
     background: var(--panel2);
     box-shadow: var(--shadow);
-    font-size: 13px;
+    font-size: var(--text-body);
   }
   .toast pre {
     margin: 4px 0 0;
     max-height: 160px;
     overflow: auto;
     font-family: var(--font-mono);
-    font-size: 11.5px;
+    font-size: var(--text-label);
     line-height: 1.5;
     color: var(--muted);
     white-space: pre-wrap;

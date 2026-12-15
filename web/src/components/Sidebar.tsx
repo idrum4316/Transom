@@ -115,7 +115,7 @@ export function Sidebar({ selected }: { selected?: string }) {
                   className="dot"
                   style={{ background: color, boxShadow: b.current ? `0 0 0 3px ${tint(color, 25)}` : undefined }}
                 />
-                <span className={`grow mono text-[12.5px]${b.current ? ' font-medium' : ''}`}>{b.name}</span>
+                <span className={`grow mono text-small${b.current ? ' font-medium' : ''}`}>{b.name}</span>
                 <span className="meta" style={meta.strong ? { color, fontWeight: 600 } : undefined}>
                   {meta.text}
                 </span>
@@ -129,7 +129,7 @@ export function Sidebar({ selected }: { selected?: string }) {
             {allBranches ? 'Show fewer' : `Show all ${branches.length} branches`}
           </button>
         )}
-        {refs && branches.length === 0 && <p className="m-0 px-2.5 py-1 text-xs text-muted">No branches yet</p>}
+        {refs && branches.length === 0 && <p className="m-0 px-2.5 py-1 text-small text-muted">No branches yet</p>}
       </div>
 
       {refs && refs.remotes.length > 0 && (
@@ -159,7 +159,7 @@ export function Sidebar({ selected }: { selected?: string }) {
                         onDoubleClick={() => runIfEnabled(bc.checkout, { ...repo, name: b.name })}
                       >
                         <span className="dot" style={{ background: colorOf(b.name), width: 7, height: 7 }} />
-                        <span className="grow mono text-[12.5px]">{b.branch}</span>
+                        <span className="grow mono text-small">{b.branch}</span>
                       </button>
                     </WithContextMenu>
                   ))}
@@ -176,7 +176,7 @@ export function Sidebar({ selected }: { selected?: string }) {
             <WithContextMenu key={t.name} entries={tagMenu(t)}>
               <button className="sb" title={t.name} onClick={() => show(t.hash)}>
                 <Icon name="tag" className="text-muted" />
-                <span className="grow mono text-[12.5px]">{t.name}</span>
+                <span className="grow mono text-small">{t.name}</span>
                 <span className="meta">{shortDate(t.date)}</span>
               </button>
             </WithContextMenu>

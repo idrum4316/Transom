@@ -49,10 +49,10 @@ function Section({
   return (
     <section className="flex flex-col gap-0.5 px-2 pt-2.5">
       <div className="flex h-7 items-center gap-2 px-2">
-        <h2 className="m-0 text-[11px] font-semibold tracking-[0.06em] text-muted uppercase">{title}</h2>
+        <h2 className="m-0 text-label font-semibold tracking-[0.06em] text-muted uppercase">{title}</h2>
         <span className="cnt">{count}</span>
         {action && count > 0 && (
-          <button className="ml-auto text-xs text-muted hover:text-text" onClick={action.onClick}>
+          <button className="ml-auto text-small text-muted hover:text-text" onClick={action.onClick}>
             {action.label}
           </button>
         )}
@@ -115,7 +115,7 @@ function Composer({ stagedCount }: { stagedCount: number }) {
         onKeyDown={onKeyDown}
       />
       {hasHead && (
-        <label className="check text-[12.5px] text-muted">
+        <label className="check text-small text-muted">
           <input type="checkbox" checked={amend} onChange={(e) => void toggleAmend(e.target.checked)} />
           Amend the last commit
         </label>
@@ -132,7 +132,7 @@ function Composer({ stagedCount }: { stagedCount: number }) {
         </span>
       </button>
       {stagedCount === 0 && !amend && (
-        <p className="m-0 text-xs text-muted">Stage the changes you want in this commit.</p>
+        <p className="m-0 text-small text-muted">Stage the changes you want in this commit.</p>
       )}
     </div>
   )
@@ -230,9 +230,9 @@ export function ChangesScreen() {
     <>
       <nav aria-label="Working copy" className="flex w-[300px] flex-none flex-col border-r border-line bg-panel">
         <div className="flex h-[52px] flex-none items-center gap-2 border-b border-line px-4">
-          <span className="text-xs font-semibold">Working copy</span>
+          <span className="text-small font-semibold">Working copy</span>
           <span className="cnt">{files.length}</span>
-          <span className="ml-auto flex items-center gap-1.5 text-xs text-muted">
+          <span className="ml-auto flex items-center gap-1.5 text-small text-muted">
             <span className="dot" style={{ background: headColor, width: 7, height: 7 }} />
             <span className="mono max-w-[130px] truncate">{status?.branch || 'detached'}</span>
           </span>
@@ -240,8 +240,8 @@ export function ChangesScreen() {
 
         {state && (
           <div className="flex flex-none flex-col gap-2.5 border-b border-line px-4 py-3" style={{ background: tint('var(--del)', 9) }}>
-            <p className="m-0 text-[13px] font-semibold">{stateLabel(state)}</p>
-            <p className="m-0 text-xs leading-relaxed text-muted">
+            <p className="m-0 text-body font-semibold">{stateLabel(state)}</p>
+            <p className="m-0 text-small leading-relaxed text-muted">
               {conflicts > 0
                 ? `${plural(conflicts, 'file')} with conflicts. Edit them to resolve, stage them, then continue.`
                 : 'No conflicts left. Continue to finish, or abort to go back.'}
@@ -269,20 +269,20 @@ export function ChangesScreen() {
 
         <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pb-2.5">
           {files.length === 0 ? (
-            <p className="m-0 px-4 py-6 text-[13px] leading-relaxed text-muted">
+            <p className="m-0 px-4 py-6 text-body leading-relaxed text-muted">
               Nothing to commit. Edits you make on the server show up here within a few seconds.
             </p>
           ) : (
             <>
               <Section title="Staged" count={staged.length} action={{ label: 'Unstage all', onClick: actions.unstageAll }}>
                 {staged.map(row)}
-                {staged.length === 0 && <p className="m-0 px-2.5 py-1 text-xs text-muted">Nothing staged yet.</p>}
+                {staged.length === 0 && <p className="m-0 px-2.5 py-1 text-small text-muted">Nothing staged yet.</p>}
               </Section>
               <Section title="Changes" count={unstaged.length} action={{ label: 'Stage all', onClick: actions.stageAll }}>
                 {unstaged.map(row)}
               </Section>
               {status?.truncated && (
-                <p className="m-0 px-4 py-2 text-xs text-muted">Too many changed files to list them all.</p>
+                <p className="m-0 px-4 py-2 text-small text-muted">Too many changed files to list them all.</p>
               )}
             </>
           )}
@@ -335,8 +335,8 @@ export function ChangesScreen() {
           <div className="grid flex-1 place-items-center p-6 text-center text-muted">
             <div>
               <Icon name="check" size={28} className="mx-auto mb-3" style={{ color: 'var(--add)' }} />
-              <p className="m-0 text-[15px] font-medium text-text">Working copy clean</p>
-              <p className="m-0 mt-1 text-[13px]">Everything is committed.</p>
+              <p className="m-0 text-title font-medium text-text">Working copy clean</p>
+              <p className="m-0 mt-1 text-body">Everything is committed.</p>
             </div>
           </div>
         </main>

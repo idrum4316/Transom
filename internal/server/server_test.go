@@ -75,6 +75,10 @@ func newFixture(t *testing.T, token string) *fixture {
 	assets := fstest.MapFS{
 		"index.html":       {Data: []byte("<!doctype html><title>app</title>")},
 		"assets/app-1a.js": {Data: []byte("console.log('app')")},
+
+		"assets/inter-latin-opsz-normal-2b.woff2":          {Data: []byte("font")},
+		"assets/inter-latin-ext-opsz-normal-3c.woff2":      {Data: []byte("font")},
+		"assets/jetbrains-mono-latin-wght-normal-4d.woff2": {Data: []byte("font")},
 	}
 	s := newServer(Options{Registry: reg, Token: token, Assets: assets, DefaultRepo: info.ID, Version: "test"})
 	srv := httptest.NewServer(s.handler())
@@ -173,6 +177,32 @@ func TestAuthentication(t *testing.T) {
 	}
 	if code, res := form("nope"); code != http.StatusUnauthorized || len(res.Cookies()) != 0 {
 		t.Errorf("failed sign in: %d cookies=%d", code, len(res.Cookies()))
+	}
+}
+
+func TestSignInPageFonts(t *testing.T) {
+	f := newFixture(t, testToken)
+	const sans, mono = "/assets/inter-latin-opsz-normal-2b.woff2", "/assets/jetbrains-mono-latin-wght-normal-4d.woff2"
+
+	_, page, _ := f.do("GET", "/", "")
+	for _, url := range []string{sans, mono} {
+		if !strings.Contains(page, "url("+url+")") {
+			t.Errorf("sign-in page does not load %s", url)
+		}
+	}
+	// The page's own fonts load before signing in; nothing else does.
+	for path, want := range map[string]int{
+		sans: http.StatusOK,
+		mono: http.StatusOK,
+		"/assets/inter-latin-ext-opsz-normal-3c.woff2": http.StatusUnauthorized,
+		"/assets/app-1a.js":                            http.StatusUnauthorized,
+	} {
+		if code, _, _ := f.do("GET", path, ""); code != want {
+			t.Errorf("GET %s without a token: %d, want %d", path, code, want)
+		}
+	}
+	if code, _, _ := f.do("POST", sans, ""); code == http.StatusOK {
+		t.Errorf("POST %s without a token was let through", sans)
 	}
 }
 

@@ -26,7 +26,7 @@ export function Modal({
             <h2>{title}</h2>
           </Dialog.Title>
           {description ? (
-            <Dialog.Description className="mt-2 mb-4 text-[13px] leading-relaxed text-muted">
+            <Dialog.Description className="mt-2 mb-4 text-body leading-relaxed text-muted">
               {description}
             </Dialog.Description>
           ) : (
@@ -260,7 +260,7 @@ function ResetDialog({ d, onClose }: { d: Extract<DialogState, { type: 'reset' }
               />
               <span>
                 <span className="block font-medium">{m.label}</span>
-                <span className="block text-[12.5px] text-muted">{m.text}</span>
+                <span className="block text-small text-muted">{m.text}</span>
               </span>
             </label>
           ))}

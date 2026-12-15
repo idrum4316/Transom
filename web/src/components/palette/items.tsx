@@ -97,7 +97,7 @@ export function useBranchItems(): Item[] {
         render: (q) => (
           <>
             <span className="dot" style={{ background: color }} />
-            <span className="mono truncate text-[13px]">
+            <span className="mono truncate text-small">
               <BranchName dir={dir} name={name} full={b.name} query={q} />
             </span>
             {b.current && (
@@ -107,7 +107,7 @@ export function useBranchItems(): Item[] {
             )}
           </>
         ),
-        trailing: !b.current && sync ? <span className="mono text-xs text-muted">{sync}</span> : undefined,
+        trailing: !b.current && sync ? <span className="mono text-small text-muted">{sync}</span> : undefined,
         run: ({ newTab }) => {
           const ctx = { ...repo, name: b.name, local: b }
           if (newTab || !bc.checkout.enabled(ctx)) open(links.history(b.hash), newTab)
@@ -128,12 +128,12 @@ export function useBranchItems(): Item[] {
           render: (q) => (
             <>
               <Icon name="cloud" style={{ color }} />
-              <span className="mono truncate text-[13px]">
+              <span className="mono truncate text-small">
                 <BranchName dir={dir} name={name} full={b.name} query={q} />
               </span>
             </>
           ),
-          trailing: <span className="text-xs text-muted">remote</span>,
+          trailing: <span className="text-small text-muted">remote</span>,
           run: ({ newTab }) => {
             if (newTab) open(links.history(b.hash), true)
             else bc.checkout.run({ ...repo, name: b.name })
@@ -221,7 +221,7 @@ export function useCommandItems(setInput: (input: string) => void): Item[] {
       command(cc.cherryPick, selected, (q) => (
         <>
           <Highlight text="Cherry-pick " query={q} />
-          <span className="mono text-[12.5px]" style={{ color: headColor }}>
+          <span className="mono text-small" style={{ color: headColor }}>
             {short}
           </span>{' '}
           <Highlight text={`onto ${onto}…`} query={q} />
@@ -294,7 +294,7 @@ export function useCommitItems(query: string, searchText: string, search: boolea
           </>
         ),
         trailing: (
-          <span className="mono flex-none text-xs text-muted">
+          <span className="mono flex-none text-small text-muted">
             {shortHash(c.hash)} · {relativeDate(c.date)}
           </span>
         ),

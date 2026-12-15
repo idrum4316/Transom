@@ -38,8 +38,8 @@ function Home() {
   return (
     <Centered>
       <div className="rounded-[14px] border border-line bg-panel2 p-5">
-        <h1 className="m-0 text-[17px] font-semibold">Open a repository</h1>
-        <p className="mt-2 mb-4 text-[13px] leading-relaxed text-muted">
+        <h1 className="m-0 text-heading font-semibold">Open a repository</h1>
+        <p className="mt-2 mb-4 text-body leading-relaxed text-muted">
           transom was not started inside a git repository. Pick one on the server to get going.
         </p>
         <OpenRepoForm />
@@ -125,11 +125,11 @@ class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | 
     return (
       <Centered>
         <div className="rounded-[14px] border border-line bg-panel2 p-5">
-          <h1 className="m-0 text-[17px] font-semibold">Something broke in the interface</h1>
-          <p className="mt-2 mb-3 text-[13px] leading-relaxed text-muted">
+          <h1 className="m-0 text-heading font-semibold">Something broke in the interface</h1>
+          <p className="mt-2 mb-3 text-body leading-relaxed text-muted">
             Your repository is untouched. Reloading usually recovers.
           </p>
-          <pre className="mono m-0 mb-4 max-h-40 overflow-auto text-[11.5px] whitespace-pre-wrap text-del">
+          <pre className="mono m-0 mb-4 max-h-40 overflow-auto text-label whitespace-pre-wrap text-del">
             {error.message}
           </pre>
           <button className="tb tb-primary" onClick={() => window.location.reload()}>

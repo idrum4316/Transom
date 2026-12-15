@@ -22,7 +22,7 @@ function JobProgress({ job, onCancel }: { job: Job; onCancel: () => void }) {
         <progress className="job-progress" max={100} value={job.percent} aria-label={`${verb} progress`} />
       )}
       {job.progress && (
-        <span className="mono max-w-[32vw] truncate text-[11.5px] text-muted" title={job.progress}>
+        <span className="mono max-w-[32vw] truncate text-label text-muted" title={job.progress}>
           {job.progress}
         </span>
       )}
@@ -61,15 +61,15 @@ export function StatusBar() {
   const remote = refs?.remotes.find((r) => r.name === 'origin') ?? refs?.remotes[0]
 
   return (
-    <footer className="flex min-h-[30px] flex-wrap items-center gap-4 border-t border-line bg-panel px-4 text-xs text-muted">
+    <footer className="flex min-h-[30px] flex-wrap items-center gap-4 border-t border-line bg-panel px-4 text-small text-muted">
       <span className="inline-flex items-center gap-1.5 text-text">
         <span className="dot" style={{ background: headColor, width: 7, height: 7 }} />
-        <span className="mono text-[11.5px]">
+        <span className="mono text-label">
           {status?.detached ? `detached at ${status.head.slice(0, 7)}` : status?.branch || '…'}
         </span>
       </span>
       {status?.upstream ? (
-        <span className="mono text-[11.5px]" title={`Compared with ${status.upstream}`}>
+        <span className="mono text-label" title={`Compared with ${status.upstream}`}>
           ↑{status.ahead} ↓{status.behind}
         </span>
       ) : (
@@ -90,7 +90,7 @@ export function StatusBar() {
         {status?.lastFetch ? `Fetched ${relativeDate(status.lastFetch)}` : remote ? 'Never fetched' : ''}
       </span>
       {remote && (
-        <span className="mono max-w-[40vw] truncate text-[11.5px]">
+        <span className="mono max-w-[40vw] truncate text-label">
           {remote.name} · {remote.url}
         </span>
       )}

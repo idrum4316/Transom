@@ -67,7 +67,7 @@ export function OpenRepoForm({ onOpened }: { onOpened?: () => void }) {
                 onClick={() => (entry.repo ? void open(entry.path) : setPath(entry.path + '/'))}
               >
                 <Icon name={entry.repo ? 'branch' : 'folder'} className="text-muted" />
-                <span className="grow mono text-[12.5px]">{entry.name}</span>
+                <span className="grow mono text-small">{entry.name}</span>
                 {entry.repo && <span className="meta">repository</span>}
               </button>
             </li>
@@ -76,7 +76,7 @@ export function OpenRepoForm({ onOpened }: { onOpened?: () => void }) {
       )}
 
       {error && (
-        <p className="m-0 text-[12.5px] text-del" role="alert">
+        <p className="m-0 text-small text-del" role="alert">
           {error}
         </p>
       )}

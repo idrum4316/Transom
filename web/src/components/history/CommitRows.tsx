@@ -47,7 +47,7 @@ export const CommitRow = memo(function CommitRow(p: CommitRowProps) {
         </div>
       </td>
       <td style={bg}>
-        <div className={dim}>{relativeDate(c.date)}</div>
+        <div className={`tabular-nums ${dim ?? ''}`}>{relativeDate(c.date)}</div>
       </td>
       <td style={bg}>
         <div className={`mono ${dim ?? ''}`}>{shortHash(c.hash)}</div>

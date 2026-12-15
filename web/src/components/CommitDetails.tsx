@@ -21,7 +21,7 @@ function Meta({ commit, color }: { commit: CommitDetail; color: string }) {
   const committed = commit.committer !== commit.author || Math.abs(commit.commitDate - commit.date) > 60
 
   return (
-    <div className="grid grid-cols-[84px_minmax(0,1fr)] items-center gap-y-2.5 text-[12.5px]">
+    <div className="grid grid-cols-[84px_minmax(0,1fr)] items-center gap-y-2.5 text-body">
       <span className="text-muted">Author</span>
       <span className="flex min-w-0 items-center gap-2" title={commit.email}>
         <span className="av">{initials(commit.author)}</span>
@@ -52,7 +52,7 @@ function Meta({ commit, color }: { commit: CommitDetail; color: string }) {
           <span className="text-muted">On branch</span>
           <span className="flex min-w-0 items-center gap-2">
             <span className="dot" style={{ background: colorOf(branch) }} />
-            <span className="mono truncate text-xs" title={branches.join('\n')}>
+            <span className="mono truncate text-small" title={branches.join('\n')}>
               {branch}
             </span>
             {more > 0 && <span className="flex-none text-muted">· +{more} more</span>}
@@ -87,7 +87,7 @@ export function CommitDetails({ rev, color }: { rev: string; color: string }) {
 
   return (
     <aside aria-label="Commit details" className={asideClass}>
-      <div className="flex items-center gap-2 text-xs text-muted">
+      <div className="flex items-center gap-2 text-small text-muted">
         <span>Commit</span>
         <span className="mono text-text">{shortHash(commit.hash)}</span>
         <button
@@ -105,11 +105,11 @@ export function CommitDetails({ rev, color }: { rev: string; color: string }) {
       </div>
 
       <div className="flex flex-col gap-2">
-        <h1 className="m-0 text-[19px] leading-[1.3] font-semibold tracking-[-0.01em] [overflow-wrap:anywhere]">
+        <h1 className="m-0 text-heading leading-[1.3] font-semibold tracking-[-0.01em] [overflow-wrap:anywhere]">
           {commit.subject}
         </h1>
         {commit.body && (
-          <p className="m-0 text-[13px] leading-[1.55] whitespace-pre-wrap text-muted [overflow-wrap:anywhere]">
+          <p className="m-0 text-body leading-[1.55] whitespace-pre-wrap text-muted [overflow-wrap:anywhere]">
             {reflow(commit.body)}
           </p>
         )}
@@ -121,10 +121,10 @@ export function CommitDetails({ rev, color }: { rev: string; color: string }) {
 
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2 px-0.5 pb-1.5">
-          <span className="text-xs font-semibold">Files changed</span>
+          <span className="text-small font-semibold">Files changed</span>
           <span className="cnt">{commit.files.length}</span>
-          <span className="mono ml-auto text-xs text-add">+{commit.additions}</span>
-          <span className="mono text-xs text-del">−{commit.deletions}</span>
+          <span className="mono ml-auto text-small text-add">+{commit.additions}</span>
+          <span className="mono text-small text-del">−{commit.deletions}</span>
         </div>
         {commit.files.map((f) => (
           <Link key={f.path} className="f" to={links.diff(commit.hash, f.path)}>
@@ -132,13 +132,13 @@ export function CommitDetails({ rev, color }: { rev: string; color: string }) {
             <FilePath path={f.path} oldPath={f.oldPath} />
             <KindChip kind={f.status} />
             <DiffBars additions={f.additions} deletions={f.deletions} />
-            <span className="mono w-12 flex-none text-right text-[11.5px] text-muted">
+            <span className="mono w-12 flex-none text-right text-label text-muted">
               <Counts additions={f.additions} deletions={f.deletions} binary={f.binary} />
             </span>
           </Link>
         ))}
         {commit.files.length === 0 && (
-          <p className="m-0 px-2.5 text-[12.5px] text-muted">
+          <p className="m-0 px-2.5 text-small text-muted">
             {commit.parents.length > 1 ? 'A clean merge: no changes of its own.' : 'No files changed.'}
           </p>
         )}
@@ -171,14 +171,14 @@ export function WorkingCopySummary() {
 
   return (
     <aside aria-label="Uncommitted changes" className={asideClass}>
-      <div className="flex items-center gap-2 text-xs text-muted">
+      <div className="flex items-center gap-2 text-small text-muted">
         <span className="dot" style={{ background: headColor }} />
         <span>Working copy</span>
         <span className="mono text-text">{status?.branch || 'detached HEAD'}</span>
       </div>
       <div className="flex flex-col gap-2">
-        <h1 className="m-0 text-[19px] leading-[1.3] font-semibold tracking-[-0.01em]">Uncommitted changes</h1>
-        <p className="m-0 text-[13px] leading-[1.55] text-muted">
+        <h1 className="m-0 text-heading leading-[1.3] font-semibold tracking-[-0.01em]">Uncommitted changes</h1>
+        <p className="m-0 text-body leading-[1.55] text-muted">
           {plural(files.length, 'file')} changed, {staged} staged for the next commit.
         </p>
       </div>
@@ -189,7 +189,7 @@ export function WorkingCopySummary() {
             <FileIcon />
             <FilePath path={f.path} oldPath={f.origPath} />
             <KindChip kind={f.unstaged ?? f.staged} conflict={f.conflict} />
-            <span className="ml-auto flex-none text-[11.5px] text-muted">{f.staged ? 'staged' : ''}</span>
+            <span className="ml-auto flex-none text-small text-muted">{f.staged ? 'staged' : ''}</span>
           </Link>
         ))}
       </div>

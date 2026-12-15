@@ -131,7 +131,7 @@ function PaletteBody({ initial }: { initial: string }) {
           placeholder="Search branches, commands and commits"
           autoComplete="off"
           spellCheck={false}
-          className="min-w-0 flex-1 border-0 bg-transparent text-[17px] text-text outline-0 placeholder:text-muted"
+          className="min-w-0 flex-1 border-0 bg-transparent text-heading text-text outline-0 placeholder:text-muted"
           style={{ caretColor: headColor }}
         />
         <span className="hidden gap-1.5 sm:inline-flex">
@@ -151,7 +151,7 @@ function PaletteBody({ initial }: { initial: string }) {
 
       <div ref={listRef} id="palette-list" role="listbox" className="max-h-[min(56vh,480px)] overflow-y-auto px-2 pt-1 pb-2">
         {visible.length === 0 && (
-          <p className="m-0 px-3 py-6 text-center text-[13px] text-muted">
+          <p className="m-0 px-3 py-6 text-center text-body text-muted">
             {commits.searching ? 'Searching…' : 'Nothing matches.'}
           </p>
         )}
@@ -171,7 +171,7 @@ function PaletteBody({ initial }: { initial: string }) {
               <span className="ml-auto inline-flex flex-none items-center gap-2 pl-2">
                 {item.trailing}
                 {i === current && item.verb && (
-                  <span className="inline-flex items-center gap-1 text-xs text-muted">
+                  <span className="inline-flex items-center gap-1 text-small text-muted">
                     {item.verb}
                     <span className="kbd">↵</span>
                   </span>
@@ -182,7 +182,7 @@ function PaletteBody({ initial }: { initial: string }) {
         ))}
       </div>
 
-      <div className="flex flex-wrap items-center gap-4 border-t border-line px-[18px] py-2.5 text-xs text-muted">
+      <div className="flex flex-wrap items-center gap-4 border-t border-line px-[18px] py-2.5 text-small text-muted">
         <span className="inline-flex items-center gap-1.5">
           <span className="kbd">↑</span>
           <span className="kbd">↓</span>Navigate

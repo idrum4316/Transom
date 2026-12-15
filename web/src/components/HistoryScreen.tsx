@@ -71,7 +71,7 @@ export function HistoryScreen() {
             </div>
             <div className="flex-[1_1_10px]" />
             {q ? (
-              <div className="flex items-center gap-2 text-xs text-muted">
+              <div className="flex items-center gap-2 text-small text-muted">
                 {log.isFetching ? 'Searching…' : `${plural(rows.length, 'commit')} matching “${q}”`}
                 <Link className="lane text-text no-underline" to={links.history()}>
                   <Icon name="x" size={12} />
@@ -87,7 +87,7 @@ export function HistoryScreen() {
             onSelect={select}
             scrollKey={[repoId, q, ...refFilter].join('\n')}
             fileCount={fileCount}>
-            {log.isFetchingNextPage && <p className="m-0 px-4 py-3 text-xs text-muted">Loading older commits…</p>}
+            {log.isFetchingNextPage && <p className="m-0 px-4 py-3 text-small text-muted">Loading older commits…</p>}
             {loading && <p className="m-0 px-4 py-6 text-muted">Loading history…</p>}
             {log.isError && !log.data && (
               <p className="m-0 px-4 py-6 text-del">Could not load history: {log.error.message}</p>
