@@ -7,16 +7,21 @@ const REVEAL_LIMIT = 20_000
 
 /**
  * Brings a newly selected commit into view, paging towards it if it lies
- * further back than what is loaded.
+ * further back than what is loaded. With `keepInitial`, the commit selected
+ * on mount is left where it is: the list is being put back where it was.
  */
 export function useRevealCommit(
   selected: string,
   { rows, rowIndex, log }: HistoryRows,
   virtualizer: Virtualizer<HTMLDivElement, Element>,
+  keepInitial = false,
 ) {
   const { hasNextPage, isFetchingNextPage, fetchNextPage, isPending } = log
   const reveal = useRef<string | null>(null)
+  const seen = useRef<string | null>(keepInitial ? selected : null)
   useEffect(() => {
+    if (seen.current === selected) return
+    seen.current = selected
     reveal.current = selected
   }, [selected])
   useEffect(() => {

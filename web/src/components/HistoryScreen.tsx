@@ -4,6 +4,7 @@ import { useCommitColors, useHeadColor } from '../lanes'
 import { plural } from '../lib/format'
 import { useStatus } from '../queries'
 import { useRepoLinks } from '../repo'
+import { useRepoId } from '../repoId'
 import { CommitDetails, WorkingCopySummary } from './CommitDetails'
 import { CommitTable } from './history/CommitTable'
 import { LaneFilter } from './history/LaneFilter'
@@ -16,6 +17,7 @@ export function HistoryScreen() {
   const headColor = useHeadColor()
   const commitColors = useCommitColors()
   const links = useRepoLinks()
+  const repoId = useRepoId()
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const q = params.get('q') ?? ''
@@ -75,7 +77,10 @@ export function HistoryScreen() {
             )}
           </div>
 
-          <CommitTable history={history} selected={selected} onSelect={select} fileCount={fileCount}>
+          <CommitTable history={history} selected={selected}
+            onSelect={select}
+            scrollKey={`${repoId}\n${q}`}
+            fileCount={fileCount}>
             {log.isFetchingNextPage && <p className="m-0 px-4 py-3 text-xs text-muted">Loading older commits…</p>}
             {loading && <p className="m-0 px-4 py-6 text-muted">Loading history…</p>}
             {log.isError && !log.data && (

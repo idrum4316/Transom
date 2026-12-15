@@ -11,6 +11,7 @@ import { renderEntries, type MenuEntry } from '../Menu'
 import { CommitRow, WipRow } from './CommitRows'
 import { rowHash, WIP, type HistoryRows } from './useHistoryRows'
 import { useRevealCommit } from './useRevealCommit'
+import { useScrollMemory } from './useScrollMemory'
 
 const HEADER_HEIGHT = 32
 const MAX_GRAPH_WIDTH = 300
@@ -19,6 +20,8 @@ interface Props {
   history: HistoryRows
   selected: string
   onSelect: (hash: string) => void
+  /** Identifies the list whose scroll position is remembered across visits. */
+  scrollKey: string
   /** Files in the uncommitted-changes row. */
   fileCount: number
   /** Status lines shown below the table. */
@@ -31,7 +34,7 @@ interface Props {
  * moves the selection with the arrow keys and offers a context menu per
  * commit.
  */
-export function CommitTable({ history, selected, onSelect, fileCount, children }: Props) {
+export function CommitTable({ history, selected, onSelect, scrollKey, fileCount, children }: Props) {
   const { rows, rowIndex, layout, kinds, log } = history
   const refs = useRefs()
   const colorOf = useColorOf()
@@ -60,7 +63,8 @@ export function CommitTable({ history, selected, onSelect, fileCount, children }
     if (hasNextPage && !isFetchingNextPage && lastVisible >= rows.length - 60) void fetchNextPage()
   }, [hasNextPage, isFetchingNextPage, fetchNextPage, lastVisible, rows.length])
 
-  useRevealCommit(selected, history, virtualizer)
+  const scrollMemory = useScrollMemory(scrollKey, rows.length, virtualizer)
+  useRevealCommit(selected, history, virtualizer, scrollMemory.restoring)
 
   function onKeyDown(e: KeyboardEvent) {
     const step = e.key === 'ArrowDown' || e.key === 'j' ? 1 : e.key === 'ArrowUp' || e.key === 'k' ? -1 : 0
@@ -100,6 +104,7 @@ export function CommitTable({ history, selected, onSelect, fileCount, children }
           role="region"
           aria-label="Commit history"
           onKeyDown={onKeyDown}
+          onScroll={scrollMemory.onScroll}
           onContextMenu={(e) => {
             const hash = (e.target as HTMLElement).closest('tr')?.dataset.hash
             const index = hash ? rowIndex.get(hash) : undefined
