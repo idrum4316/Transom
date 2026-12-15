@@ -3,6 +3,7 @@ package server
 import (
 	"crypto/subtle"
 	"html"
+	"io/fs"
 	"net"
 	"net/http"
 	"net/url"
@@ -61,6 +62,10 @@ func (s *server) authenticate(next http.Handler) http.Handler {
 			next.ServeHTTP(w, r)
 			return
 		}
+		if (r.Method == http.MethodGet || r.Method == http.MethodHead) && s.fonts.serves(r.URL.Path) {
+			next.ServeHTTP(w, r)
+			return
+		}
 
 		switch {
 		case isAPI:
@@ -71,9 +76,9 @@ func (s *server) authenticate(next http.Handler) http.Handler {
 				http.Redirect(w, r, "/", http.StatusSeeOther)
 				return
 			}
-			loginPage(w, "That token was not accepted.")
+			s.loginPage(w, "That token was not accepted.")
 		default:
-			loginPage(w, "")
+			s.loginPage(w, "")
 		}
 	})
 }
@@ -95,7 +100,53 @@ func (s *server) hostAllowed(hostport string) bool {
 	return false
 }
 
-func loginPage(w http.ResponseWriter, problem string) {
+// loginFonts are the URL paths of the bundled Latin Inter and JetBrains Mono
+// files, so the sign-in page can use the same type as the app. They are
+// served without a token: the page needs them before anyone has signed in,
+// and they are public font files. Either is empty when the frontend is not
+// built in, and the page then falls back to system fonts.
+type loginFonts struct{ sans, mono string }
+
+func findLoginFonts(assets fs.FS) loginFonts {
+	if assets == nil {
+		return loginFonts{}
+	}
+	return loginFonts{
+		sans: latinFont(assets, "assets/inter-latin-*-normal-*.woff2"),
+		mono: latinFont(assets, "assets/jetbrains-mono-latin-*-normal-*.woff2"),
+	}
+}
+
+// latinFont returns the URL path of the first asset matching pattern, passing
+// over the latin-ext subset the pattern matches as well.
+func latinFont(assets fs.FS, pattern string) string {
+	names, _ := fs.Glob(assets, pattern)
+	for _, n := range names {
+		if !strings.Contains(n, "-latin-ext-") {
+			return "/" + n
+		}
+	}
+	return ""
+}
+
+func (f loginFonts) serves(urlPath string) bool {
+	return (f.sans != "" && urlPath == f.sans) || (f.mono != "" && urlPath == f.mono)
+}
+
+// css declares the fonts under the family names the app's stylesheet uses.
+func (f loginFonts) css() string {
+	face := func(family, src string) string {
+		if src == "" {
+			return ""
+		}
+		return "@font-face{font-family:'" + family + "';font-weight:100 900;font-display:swap;src:url(" + src + ") format('woff2')}\n"
+	}
+	return face("Inter Variable", f.sans) + face("JetBrains Mono Variable", f.mono)
+}
+
+// The sign-in page follows the app's type scale (web/src/styles.css): 13px
+// body, 12px labels and monospace, 18px heading.
+func (s *server) loginPage(w http.ResponseWriter, problem string) {
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusUnauthorized)
@@ -110,14 +161,15 @@ func loginPage(w http.ResponseWriter, problem string) {
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>transom — sign in</title>
 <style>
-body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0E0E0F;color:#ECECEE;font:14px/1.5 system-ui,sans-serif}
+` + s.fonts.css() + `body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0E0E0F;color:#ECECEE;font:13px/1.5 'Inter Variable',Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased;-moz-osx-font-smoothing:grayscale}
 form{width:min(420px,calc(100vw - 32px));padding:24px;border:1px solid #2A2A2D;border-radius:14px;background:#18181A;box-sizing:border-box}
-h1{margin:0 0 6px;font-size:18px}
+h1{margin:0 0 6px;font-size:18px;font-weight:600}
 p{margin:0 0 16px;color:#9B9BA1}
-code{font-family:ui-monospace,monospace;color:#ECECEE}
+code,input{font-family:'JetBrains Mono Variable','JetBrains Mono',ui-monospace,monospace;font-size:12px}
+code{color:#ECECEE}
 label{display:block;margin-bottom:6px;font-size:12px;font-weight:600;color:#9B9BA1}
-input{width:100%;height:38px;padding:0 12px;box-sizing:border-box;border:1px solid #2A2A2D;border-radius:8px;background:#0E0E0F;color:#ECECEE;font:13px ui-monospace,monospace}
-button{margin-top:14px;width:100%;height:38px;border:0;border-radius:8px;background:#ECECEE;color:#0E0E0F;font:600 13px system-ui,sans-serif;cursor:pointer}
+input{width:100%;height:38px;padding:0 12px;box-sizing:border-box;border:1px solid #2A2A2D;border-radius:8px;background:#0E0E0F;color:#ECECEE}
+button{margin-top:14px;width:100%;height:38px;border:0;border-radius:8px;background:#ECECEE;color:#0E0E0F;font:inherit;font-weight:600;cursor:pointer}
 .err{color:#F87171}
 </style>
 </head>

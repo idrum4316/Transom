@@ -58,16 +58,16 @@ export function DiffScreen() {
         className="hidden w-[300px] flex-none flex-col border-r border-line bg-panel md:flex"
       >
         <div className="flex h-[52px] flex-none items-center gap-2 border-b border-line px-4">
-          <span className="text-xs font-semibold">Files changed</span>
+          <span className="text-small font-semibold">Files changed</span>
           <span className="cnt">{files.length}</span>
-          <span className="mono ml-auto text-xs text-add">+{commit.additions}</span>
-          <span className="mono text-xs text-del">−{commit.deletions}</span>
+          <span className="mono ml-auto text-small text-add">+{commit.additions}</span>
+          <span className="mono text-small text-del">−{commit.deletions}</span>
         </div>
         <div
           className="flex flex-none flex-col gap-2.5 border-b border-line px-4 py-3.5"
           style={{ background: tint(color, 9) }}
         >
-          <div className="flex min-w-0 items-center gap-2 text-xs text-muted">
+          <div className="flex min-w-0 items-center gap-2 text-small text-muted">
             <span className="dot" style={{ background: color }} />
             <Link to={back} className="mono no-underline hover:underline" style={{ color }}>
               {short}
@@ -79,8 +79,8 @@ export function DiffScreen() {
               </>
             )}
           </div>
-          <p className="m-0 text-[13.5px] leading-[1.35] font-semibold [overflow-wrap:anywhere]">{commit.subject}</p>
-          <div className="flex min-w-0 items-center gap-2 text-xs text-muted">
+          <p className="m-0 text-body leading-[1.35] font-semibold [overflow-wrap:anywhere]">{commit.subject}</p>
+          <div className="flex min-w-0 items-center gap-2 text-small text-muted">
             <span className="av">{initials(commit.author)}</span>
             <span className="truncate">
               {commit.author} · {fullDate(commit.date)}
@@ -100,7 +100,7 @@ export function DiffScreen() {
               <FileIcon />
               <FilePath path={f.path} oldPath={f.oldPath} />
               <KindChip kind={f.status} />
-              <span className="mono ml-auto flex-none text-[11.5px] font-normal text-muted">
+              <span className="mono ml-auto flex-none text-label font-normal text-muted">
                 <Counts additions={f.additions} deletions={f.deletions} binary={f.binary} />
               </span>
             </Link>

@@ -90,10 +90,10 @@ function SearchBox() {
         value={text}
         onChange={(e) => setText(e.target.value)}
         onKeyDown={(e) => e.key === 'Escape' && (setText(''), input.current?.blur())}
-        className="min-w-0 flex-1 border-0 bg-transparent text-[13px] text-text outline-0 placeholder:text-muted [&::-webkit-search-cancel-button]:hidden"
+        className="min-w-0 flex-1 border-0 bg-transparent text-body text-text outline-0 placeholder:text-muted [&::-webkit-search-cancel-button]:hidden"
       />
       <button
-        className="mono rounded bg-chip px-1.5 py-0.5 text-[11px] text-muted hover:text-text"
+        className="mono rounded bg-chip px-1.5 py-0.5 text-label text-muted hover:text-text"
         aria-label="Open command palette"
         onClick={() => openPalette()}
       >
@@ -169,14 +169,14 @@ export function Header() {
       />
       <button className="tb" aria-label="Switch branch" onClick={() => openPalette('@')}>
         <span className="dot" style={{ background: headColor }} />
-        <span className="mono max-w-[280px] truncate text-[12.5px]">{branchLabel}</span>
+        <span className="mono max-w-[280px] truncate text-small">{branchLabel}</span>
         {status && status.ahead > 0 && (
-          <span className="mono text-[11.5px]" style={{ color: headColor }}>
+          <span className="mono text-label" style={{ color: headColor }}>
             ↑{status.ahead}
           </span>
         )}
         {status && status.behind > 0 && (
-          <span className="mono text-[11.5px]" style={{ color: headColor }}>
+          <span className="mono text-label" style={{ color: headColor }}>
             ↓{status.behind}
           </span>
         )}

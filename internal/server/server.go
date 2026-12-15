@@ -41,9 +41,10 @@ type Options struct {
 }
 
 type server struct {
-	opts Options
-	jobs *jobStore
-	feed *feed
+	opts  Options
+	jobs  *jobStore
+	feed  *feed
+	fonts loginFonts
 }
 
 // New returns the handler for the whole application.
@@ -52,7 +53,7 @@ func New(opts Options) http.Handler {
 }
 
 func newServer(opts Options) *server {
-	s := &server{opts: opts, jobs: newJobStore(), feed: newFeed()}
+	s := &server{opts: opts, jobs: newJobStore(), feed: newFeed(), fonts: findLoginFonts(opts.Assets)}
 	s.jobs.after = s.feed.poke
 	return s
 }

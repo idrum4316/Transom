@@ -29,7 +29,7 @@ function entryBody(e: Extract<MenuEntry, { label: string }>) {
         e.icon && <Icon name={e.icon} />
       )}
       <span className="grow">{e.label}</span>
-      {e.hint && <span className="ml-auto pl-4 text-[11.5px] text-muted">{e.hint}</span>}
+      {e.hint && <span className="ml-auto pl-4 text-small text-muted">{e.hint}</span>}
     </>
   )
 }

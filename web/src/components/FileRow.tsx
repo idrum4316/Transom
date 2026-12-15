@@ -42,7 +42,6 @@ export function KindChip({ kind, conflict }: { kind?: ChangeKind; conflict?: boo
       className="ref"
       style={{
         height: 18,
-        fontSize: 10.5,
         color,
         background: `color-mix(in srgb, ${color} 14%, transparent)`,
       }}

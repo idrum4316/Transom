@@ -28,7 +28,7 @@ export function LaneFilter() {
 
   return (
     <div className="flex flex-wrap items-center gap-1.5">
-      <span className="mr-0.5 text-xs text-muted">Show</span>
+      <span className="mr-0.5 text-small text-muted">Show</span>
       {chips.map((b) => (
         <button
           key={b.name}
