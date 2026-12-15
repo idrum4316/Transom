@@ -125,6 +125,12 @@ index 1111..2222 100644
 			"diff --git a/n b/n\n--- a/n\n+++ b/n\n@@ -1,2 +1,1 @@\n-x\n y\n",
 		},
 		{
+			"bringing back lines of a deleted file creates it, applied forwards",
+			parseRawDiff([]byte("diff --git a/n b/n\ndeleted file mode 100755\nindex 3333..0000\n--- a/n\n+++ /dev/null\n@@ -1,3 +0,0 @@\n-x\n-y\n-z\n")),
+			"n", Lines{Old: []int{1, 3}}, true,
+			"diff --git a/n b/n\nnew file mode 100755\n--- /dev/null\n+++ b/n\n@@ -0,0 +1,2 @@\n+x\n+z\n",
+		},
+		{
 			"a line added after a last line that had no newline gives it one",
 			parseRawDiff([]byte("diff --git a/f b/f\nindex 1..2 100644\n--- a/f\n+++ b/f\n@@ -1,2 +1,3 @@\n a\n-b\n\\ No newline at end of file\n+b\n+c\n")),
 			"f", Lines{New: []int{3}}, false,
@@ -146,10 +152,13 @@ index 1111..2222 100644
 		},
 	}
 	for _, tt := range tests {
-		got, err := partialPatch(tt.diff, tt.path, tt.sel, tt.reverse)
+		got, applyReverse, err := partialPatch(tt.diff, tt.path, tt.sel, tt.reverse)
 		if err != nil {
 			t.Errorf("%s: %v", tt.name, err)
 			continue
+		}
+		if want := tt.reverse && tt.diff.status != KindDeleted; applyReverse != want {
+			t.Errorf("%s: applyReverse = %v, want %v", tt.name, applyReverse, want)
 		}
 		if got != tt.want {
 			t.Errorf("%s:\n got %q\nwant %q", tt.name, got, tt.want)
@@ -292,7 +301,12 @@ func TestUnstageLines(t *testing.T) {
 		t.Error("unstaging every line of a new file left it in the index")
 	}
 
-	// A staged deletion: unstaging some lines puts the file back with them.
+	// A staged deletion: unstaging some lines puts the file back with them,
+	// in its own mode.
+	if err := os.Chmod(filepath.Join(r.Path, "doomed.txt"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r.commit("executable")
 	r.git("rm", "-q", "doomed.txt")
 	d = r.diffOf("staged", "doomed.txt")
 	if err := r.UnstageLines(ctx, "doomed.txt", "", d.Version, pick(d, "a", "c")); err != nil {
@@ -300,6 +314,9 @@ func TestUnstageLines(t *testing.T) {
 	}
 	if got, _ := r.blob(":doomed.txt"); got != "a\nc\n" {
 		t.Errorf("partly unstaged deletion = %q", got)
+	}
+	if mode := r.git("ls-files", "-s", "--", "doomed.txt"); !strings.HasPrefix(mode, "100755 ") {
+		t.Errorf("mode after partly unstaging a deletion = %q, want 100755", mode)
 	}
 }
 

@@ -98,8 +98,7 @@ func (r *Repo) applyLines(ctx context.Context, req DiffRequest, version string, 
 	}
 	// Discarding is unstaging from the work tree instead of the index: both
 	// take the picked changes back off the diff's new side.
-	reverse := op != stageLines
-	patch, err := partialPatch(d, req.Path, sel, reverse)
+	patch, reverse, err := partialPatch(d, req.Path, sel, op != stageLines)
 	if err != nil {
 		return err
 	}
@@ -135,7 +134,14 @@ func (r *Repo) applyLines(ctx context.Context, req DiffRequest, version string, 
 // HEAD to the index, or discarding them, when d runs from the index to the
 // work tree. Either way, the side being matched against the file is left as
 // it is, and the patch only decides what the other side holds.
-func partialPatch(d *rawDiff, path string, sel Lines, reverse bool) (string, error) {
+//
+// applyReverse says whether the patch returned is to be applied with
+// --reverse. It is reverse, except for a patch that brings back a deleted
+// file: git apply --reverse gives the file it recreates mode 100644, whatever
+// the patch's deleted file mode says, so that patch is written to create the
+// file applied forwards, in its own mode.
+func partialPatch(d *rawDiff, path string, sel Lines, reverse bool) (patch string, applyReverse bool, err error) {
+	forwards := reverse && d.status == KindDeleted
 	oldPicked := make(map[int]bool, len(sel.Old))
 	for _, n := range sel.Old {
 		oldPicked[n] = true
@@ -195,9 +201,22 @@ func partialPatch(d *rawDiff, path string, sel Lines, reverse bool) (string, err
 			newStart = startAfter(h.oldStart, h.oldLines, delta, newCount)
 			delta += newCount - oldCount
 		}
-		fmt.Fprintf(&body, "@@ -%d,%d +%d,%d @@\n", oldStart, oldCount, newStart, newCount)
+		if forwards {
+			fmt.Fprintf(&body, "@@ -%d,%d +%d,%d @@\n", newStart, newCount, oldStart, oldCount)
+		} else {
+			fmt.Fprintf(&body, "@@ -%d,%d +%d,%d @@\n", oldStart, oldCount, newStart, newCount)
+		}
 		for _, l := range out {
-			body.WriteByte(l.kind)
+			kind := l.kind
+			if forwards {
+				switch kind {
+				case '-':
+					kind = '+'
+				case '+':
+					kind = '-'
+				}
+			}
+			body.WriteByte(kind)
 			body.WriteString(l.text)
 			body.WriteByte('\n')
 			if l.noEOL {
@@ -206,14 +225,16 @@ func partialPatch(d *rawDiff, path string, sel Lines, reverse bool) (string, err
 		}
 	}
 	if found != len(oldPicked)+len(newPicked) {
-		return "", invalidf("some of the chosen lines are not changes in this diff")
+		return "", false, invalidf("some of the chosen lines are not changes in this diff")
 	}
 
 	// The patch edits the file in place, unless the file is created or
 	// deleted on the matched side, or every change is taken so that the
 	// file itself comes or goes: staging lines of an untracked file,
 	// unstaging or discarding lines of a deleted one, all of a new or
-	// deleted file.
+	// deleted file. Putting back lines of a deleted file is always written
+	// as a new file patch applied forwards (see forwards above), so a
+	// deleted file patch is only ever made to stage a whole deletion.
 	a, b := quotePath("a/", path), quotePath("b/", path)
 	mode := d.mode
 	if mode == "" {
@@ -221,14 +242,16 @@ func partialPatch(d *rawDiff, path string, sel Lines, reverse bool) (string, err
 	}
 	var head string
 	switch {
+	case forwards:
+		head = fmt.Sprintf("diff --git %s %s\nnew file mode %s\n--- /dev/null\n+++ %s\n", a, b, mode, nameTab(b))
 	case d.status == KindAdded && (complete || !reverse):
 		head = fmt.Sprintf("diff --git %s %s\nnew file mode %s\n--- /dev/null\n+++ %s\n", a, b, mode, nameTab(b))
-	case d.status == KindDeleted && (complete || reverse):
+	case d.status == KindDeleted && complete:
 		head = fmt.Sprintf("diff --git %s %s\ndeleted file mode %s\n--- %s\n+++ /dev/null\n", a, b, mode, nameTab(a))
 	default:
 		head = fmt.Sprintf("diff --git %s %s\n--- %s\n+++ %s\n", a, b, nameTab(a), nameTab(b))
 	}
-	return head + body.String(), nil
+	return head + body.String(), reverse && !forwards, nil
 }
 
 // startAfter is where a hunk starts on the side being computed, given where
