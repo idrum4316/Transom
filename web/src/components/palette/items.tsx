@@ -13,7 +13,7 @@ import { sortBranches, tint } from '../../lib/colors'
 import { relativeDate, shortHash, splitPath } from '../../lib/format'
 import { useCommit, usePaletteSearch, useRecentCommits, useRefs, useStatus } from '../../queries'
 import { useRepo, useRepoLinks } from '../../repo'
-import { setPrefs, type Theme } from '../../state/prefs'
+import { setPrefs, toggleTheme, type Theme } from '../../state/prefs'
 import { Icon, type IconName } from '../Icon'
 import { WIP } from '../history/useHistoryRows'
 
@@ -238,6 +238,7 @@ export function useCommandItems(setInput: (input: string) => void): Item[] {
     item('history', 'branch', 'Go to history', () => navigate(links.history()))
     item('changes', 'edit', 'Go to working copy', () => navigate(links.changes()))
     item('open-repo', 'folder', 'Open repository…', () => openDialog({ type: 'open-repo' }))
+    item('theme-toggle', 'theme', 'Toggle light/dark mode', toggleTheme)
     for (const theme of ['gray', 'dark', 'light'] satisfies Theme[]) {
       item(`theme-${theme}`, 'theme', `Theme: ${theme[0].toUpperCase()}${theme.slice(1)}`, () => setPrefs({ theme }))
     }

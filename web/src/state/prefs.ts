@@ -20,6 +20,8 @@ function load(): Prefs {
 }
 
 let prefs = load()
+// The dark variant the light/dark toggle returns to.
+let lastDark: Theme = prefs.theme === 'light' ? defaults.theme : prefs.theme
 const listeners = new Set<() => void>()
 
 function subscribe(listener: () => void) {
@@ -29,6 +31,7 @@ function subscribe(listener: () => void) {
 
 export function setPrefs(patch: Partial<Prefs>) {
   prefs = { ...prefs, ...patch }
+  if (prefs.theme !== 'light') lastDark = prefs.theme
   try {
     localStorage.setItem(KEY, JSON.stringify(prefs))
   } catch {
@@ -36,6 +39,11 @@ export function setPrefs(patch: Partial<Prefs>) {
   }
   document.documentElement.dataset.theme = prefs.theme
   listeners.forEach((l) => l())
+}
+
+/** Switches between the light theme and the dark one used last. */
+export function toggleTheme() {
+  setPrefs({ theme: prefs.theme === 'light' ? lastDark : 'light' })
 }
 
 export function usePrefs(): Prefs {
