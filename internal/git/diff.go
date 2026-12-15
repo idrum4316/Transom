@@ -131,10 +131,14 @@ func (r *Repo) diffCommand(ctx context.Context, req DiffRequest) (*diffCommand, 
 		}
 		c.args = append(c.args, base, req.Commit)
 		c.newBlob = req.Commit + ":" + req.Path
+	// A working-copy diff shows the file's own text, not a textconv
+	// driver's rendering of it: staging lines builds a patch from this diff
+	// and applies it to the index, which would take in the rendered text.
 	case req.Scope == "staged":
-		c.args = append(c.args, "--cached")
+		c.args = append(c.args, "--no-textconv", "--cached")
 		c.newBlob = ":" + req.Path
 	case req.Scope == "unstaged":
+		c.args = append(c.args, "--no-textconv")
 		c.newFile = filepath.Join(r.Path, filepath.FromSlash(req.Path))
 		staged, conflicted, err := r.indexState(ctx, req.Path)
 		if err != nil {

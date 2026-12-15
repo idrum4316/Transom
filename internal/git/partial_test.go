@@ -323,6 +323,48 @@ func TestStageLinesEndOfFile(t *testing.T) {
 	}
 }
 
+// A textconv driver renders a file differently for diffs. Staging lines must
+// put the file's own text in the index, not the rendering, and the lines
+// picked must be numbered as in the file itself.
+func TestStageLinesTextconv(t *testing.T) {
+	if _, err := exec.LookPath("expand"); err != nil {
+		t.Skip("expand is not installed")
+	}
+	r := newTestRepo(t)
+	// The driver turns tabs into spaces and drops nothing else, so the
+	// lines around a change still match the index while the change differs.
+	r.write(".gitattributes", "*.go diff=tabs\n")
+	r.git("config", "diff.tabs.textconv", "expand")
+	r.write("f.go", "package f\n\nfunc a() {}\n")
+	r.commit("base")
+	r.write("f.go", "package f\n\nfunc a() {}\n\nfunc b() {\n\treturn\n}\n")
+
+	d := r.diffOf("unstaged", "f.go")
+	if got := pick(d, "\treturn"); len(got.New) != 1 {
+		t.Fatalf("the unstaged diff does not show the file's own text: %+v", d.Hunks)
+	}
+	if err := r.StageLines(ctx, "f.go", d.Version, pick(d, "", "func b() {", "\treturn", "}")); err != nil {
+		t.Fatal(err)
+	}
+	want := "package f\n\nfunc a() {}\n\nfunc b() {\n\treturn\n}\n"
+	if got, _ := r.blob(":f.go"); got != want {
+		t.Errorf("after staging, index = %q, want %q", got, want)
+	}
+
+	// Unstaging takes the same lines back out.
+	d = r.diffOf("staged", "f.go")
+	if got := pick(d, "\treturn"); len(got.New) != 1 {
+		t.Fatalf("the staged diff does not show the file's own text: %+v", d.Hunks)
+	}
+	if err := r.UnstageLines(ctx, "f.go", "", d.Version, pick(d, "\treturn")); err != nil {
+		t.Fatal(err)
+	}
+	want = "package f\n\nfunc a() {}\n\nfunc b() {\n}\n"
+	if got, _ := r.blob(":f.go"); got != want {
+		t.Errorf("after unstaging, index = %q, want %q", got, want)
+	}
+}
+
 func TestStageLinesRefusals(t *testing.T) {
 	r := newTestRepo(t)
 	r.write("f.txt", "one\ntwo\n")
