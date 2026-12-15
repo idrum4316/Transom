@@ -3,16 +3,12 @@ import { useMatch, useNavigate, useSearchParams } from 'react-router'
 import { useActions } from '../actions'
 import { api } from '../api/client'
 import { useHeadColor } from '../lanes'
+import { paletteKey } from '../lib/platform'
 import { useRefreshMeta, useRefs, useStatus } from '../queries'
-import { useRepo, useRepoLinks } from '../repo'
+import { repoUrl, useRepo, useRepoLinks } from '../repo'
 import { toast } from '../state/toast'
 import { Icon, type IconName } from './Icon'
 import { Dropdown, type MenuEntry } from './Menu'
-
-const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
-export const modKey = isMac ? '⌘' : 'Ctrl'
-/** Label of the palette shortcut: "⌘K" or "Ctrl K". */
-const paletteKey = isMac ? '⌘K' : 'Ctrl K'
 
 function ToolButton({
   icon,
@@ -122,7 +118,7 @@ export function Header() {
         label: r.name,
         hint: r.path,
         checked: r.id === repoId,
-        onSelect: () => navigate(`/r/${encodeURIComponent(r.id)}/history`),
+        onSelect: () => navigate(repoUrl(r.id)),
       }),
     ),
     'separator',

@@ -15,6 +15,7 @@ import { useCommit, usePaletteSearch, useRecentCommits, useRefs, useStatus } fro
 import { useRepo, useRepoLinks } from '../../repo'
 import { setPrefs, type Theme } from '../../state/prefs'
 import { Icon, type IconName } from '../Icon'
+import { WIP } from '../history/useHistoryRows'
 
 export type Group = 'Branches' | 'Commands' | 'Commits'
 
@@ -154,7 +155,7 @@ function useSelectedCommit(): CommitCtx | undefined {
 
   // Subject of the selected commit for confirmation dialogs; usually already
   // loaded for the history screen's details panel.
-  const selectedCommit = useCommit(selectedHash && selectedHash !== 'wip' ? selectedHash : undefined)
+  const selectedCommit = useCommit(selectedHash && selectedHash !== WIP ? selectedHash : undefined)
   const selectedSubject =
     (selectedCommit.isPlaceholderData ? undefined : selectedCommit.data?.subject) ??
     recent?.find((c) => c.hash === selectedHash)?.subject ??
@@ -163,7 +164,7 @@ function useSelectedCommit(): CommitCtx | undefined {
     (selectedCommit.isPlaceholderData ? undefined : selectedCommit.data?.head) ?? selectedHash === repo.head
   return useMemo(
     (): CommitCtx | undefined =>
-      selectedHash && selectedHash !== 'wip'
+      selectedHash && selectedHash !== WIP
         ? { ...repo, hash: selectedHash, subject: selectedSubject, isHead: selectedIsHead }
         : undefined,
     [repo, selectedHash, selectedSubject, selectedIsHead],

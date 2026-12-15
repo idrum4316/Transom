@@ -164,11 +164,18 @@ export function RepoProvider({ repoId, repos, children }: { repoId: string; repo
   )
 }
 
+const repoBase = (id: string) => `/r/${encodeURIComponent(id)}`
+
+/** URL of a repository's landing screen, its history. */
+export function repoUrl(id: string): string {
+  return `${repoBase(id)}/history`
+}
+
 /** URLs of the screens of the current repository. */
 export function useRepoLinks() {
   const repoId = useRepoId()
   return useMemo(() => {
-    const base = `/r/${encodeURIComponent(repoId)}`
+    const base = repoBase(repoId)
     return {
       history: (commit?: string) => `${base}/history${commit ? `?commit=${commit}` : ''}`,
       search: (q: string) => `${base}/history?q=${encodeURIComponent(q)}`,

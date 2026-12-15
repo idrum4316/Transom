@@ -1,17 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
-import { plural, relativeDate } from '../lib/format'
+import { plural, relativeDate, stateLabel } from '../lib/format'
 import { useHeadColor } from '../lanes'
 import { useRefs, useStatus } from '../queries'
 import { useRepoLinks } from '../repo'
-
-const stateLabel: Record<string, string> = {
-  merge: 'Merge in progress',
-  rebase: 'Rebase in progress',
-  'cherry-pick': 'Cherry-pick in progress',
-  revert: 'Revert in progress',
-  bisect: 'Bisect in progress',
-}
 
 /** Re-renders once a minute so relative times stay current. */
 function useMinuteTick() {
@@ -52,7 +44,7 @@ export function StatusBar() {
       </Link>
       {status?.state && (
         <Link to={links.changes()} className="font-medium text-del no-underline">
-          {stateLabel[status.state] ?? status.state}
+          {stateLabel(status.state)}
         </Link>
       )}
       <span className="ml-auto">
