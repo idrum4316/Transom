@@ -37,6 +37,20 @@ export interface ActionBodies {
 export type ActionName = keyof ActionBodies
 
 /**
+ * Actions that talk to a remote, and so may take minutes or hang. The server
+ * answers them at once with a Job, followed until it ends and cancellable
+ * meanwhile; the others answer with an ActionResult once git is done.
+ * TestActionNamesMatchClient checks this list against the server's.
+ */
+export const jobActions = ['fetch', 'pull', 'push'] as const satisfies readonly ActionName[]
+
+export type JobAction = (typeof jobActions)[number]
+
+export function isJobAction(action: ActionName): action is JobAction {
+  return (jobActions as readonly ActionName[]).includes(action)
+}
+
+/**
  * Cached data an action can change, refreshed once it finishes:
  *
  * - `status`: the working copy, index and in-progress operation;

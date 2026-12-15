@@ -19,8 +19,8 @@ import (
 
 const (
 	readTimeout = 60 * time.Second
-	// Commits can run slow hooks and network operations can be slow, so
-	// mutating requests get a generous budget.
+	// Commits can run slow hooks, so mutating requests get a generous
+	// budget. Network operations run as jobs instead; see jobs.go.
 	writeTimeout = 10 * time.Minute
 	maxBodyBytes = 4 << 20
 )
@@ -42,11 +42,12 @@ type Options struct {
 
 type server struct {
 	opts Options
+	jobs *jobStore
 }
 
 // New returns the handler for the whole application.
 func New(opts Options) http.Handler {
-	s := &server{opts: opts}
+	s := &server{opts: opts, jobs: newJobStore()}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/meta", s.handleMeta)
@@ -59,6 +60,9 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("GET /api/repos/{repo}/commits/{rev}", s.withRepo(s.handleCommit))
 	mux.HandleFunc("GET /api/repos/{repo}/commits/{rev}/branches", s.withRepo(s.handleCommitBranches))
 	mux.HandleFunc("GET /api/repos/{repo}/diff", s.withRepo(s.handleDiff))
+	mux.HandleFunc("GET /api/repos/{repo}/jobs", s.handleJobs)
+	mux.HandleFunc("GET /api/repos/{repo}/jobs/{id}", s.handleJob)
+	mux.HandleFunc("DELETE /api/repos/{repo}/jobs/{id}", s.handleCancelJob)
 	mux.HandleFunc("POST /api/repos/{repo}/{action}", s.withRepo(s.handleAction))
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusNotFound, "no such endpoint")
@@ -73,6 +77,9 @@ func New(opts Options) http.Handler {
 }
 
 type repoHandler func(ctx context.Context, repo *git.Repo, w http.ResponseWriter, r *http.Request) (any, error)
+
+// accepted wraps a repoHandler's result to answer 202 Accepted with it.
+type accepted struct{ v any }
 
 // withRepo resolves the {repo} path value and renders the handler's result.
 func (s *server) withRepo(fn repoHandler) http.HandlerFunc {
@@ -94,6 +101,10 @@ func (s *server) withRepo(fn repoHandler) http.HandlerFunc {
 		v, err := fn(ctx, repo, w, r)
 		if err != nil {
 			s.error(w, r, err)
+			return
+		}
+		if a, ok := v.(accepted); ok {
+			s.json(w, r, http.StatusAccepted, a.v)
 			return
 		}
 		s.json(w, r, http.StatusOK, v)
@@ -129,24 +140,35 @@ func (s *server) fail(w http.ResponseWriter, r *http.Request, status int, msg st
 }
 
 func (s *server) error(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, context.Canceled) {
+		// The browser gave up; nobody is listening for a reply.
+		return
+	}
+	status, resp := errorResponse(err)
+	if status == http.StatusInternalServerError {
+		log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
+	}
+	s.json(w, r, status, resp)
+}
+
+// errorResponse is the status and body that report err.
+func errorResponse(err error) (int, ErrorResponse) {
 	var ge *git.Error
 	var tooLarge *http.MaxBytesError
 	switch {
 	case errors.Is(err, errNotFound):
-		s.fail(w, r, http.StatusNotFound, "repository not found")
+		return http.StatusNotFound, ErrorResponse{Error: "repository not found"}
+	case errors.Is(err, errJobNotFound):
+		return http.StatusNotFound, ErrorResponse{Error: "job not found"}
 	case errors.Is(err, git.ErrInvalid):
-		s.fail(w, r, http.StatusBadRequest, strings.TrimPrefix(err.Error(), git.ErrInvalid.Error()+": "))
+		return http.StatusBadRequest, ErrorResponse{Error: strings.TrimPrefix(err.Error(), git.ErrInvalid.Error()+": ")}
 	case errors.As(err, &ge):
 		// git understood the request and refused; its message is the answer.
-		s.json(w, r, http.StatusUnprocessableEntity, ErrorResponse{Error: ge.Error(), Code: ge.Code})
+		return http.StatusUnprocessableEntity, ErrorResponse{Error: ge.Error(), Code: ge.Code}
 	case errors.As(err, &tooLarge):
-		s.fail(w, r, http.StatusRequestEntityTooLarge, "request body too large")
-	case errors.Is(err, context.Canceled):
-		// The browser gave up; nobody is listening for a reply.
-	default:
-		log.Printf("%s %s: %v", r.Method, r.URL.Path, err)
-		s.fail(w, r, http.StatusInternalServerError, err.Error())
+		return http.StatusRequestEntityTooLarge, ErrorResponse{Error: "request body too large"}
 	}
+	return http.StatusInternalServerError, ErrorResponse{Error: err.Error()}
 }
 
 func decode(w http.ResponseWriter, r *http.Request, v any) error {

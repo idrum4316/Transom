@@ -1,9 +1,44 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
+import type { JobAction } from '../api/actions'
+import type { Job } from '../api/types'
 import { plural, relativeDate, stateLabel } from '../lib/format'
 import { useHeadColor } from '../lanes'
 import { useRefs, useStatus } from '../queries'
-import { useRepoLinks } from '../repo'
+import { useRepo, useRepoLinks } from '../repo'
+import { Icon } from './Icon'
+
+const jobVerbs: Record<JobAction, string> = { fetch: 'Fetching', pull: 'Pulling', push: 'Pushing' }
+
+/** A running network operation: what git last reported, and a way to stop it. */
+function JobProgress({ job, onCancel }: { job: Job; onCancel: () => void }) {
+  const [cancelling, setCancelling] = useState(false)
+  const verb = jobVerbs[job.action as JobAction] ?? job.action
+  return (
+    <span className="inline-flex min-w-0 items-center gap-2 text-text" role="status">
+      <Icon name="spinner" size={12} />
+      <span>{verb}…</span>
+      {job.percent !== undefined && (
+        <progress className="job-progress" max={100} value={job.percent} aria-label={`${verb} progress`} />
+      )}
+      {job.progress && (
+        <span className="mono max-w-[32vw] truncate text-[11.5px] text-muted" title={job.progress}>
+          {job.progress}
+        </span>
+      )}
+      <button
+        className="rounded px-1.5 text-muted hover:bg-hover hover:text-text disabled:opacity-60"
+        disabled={cancelling}
+        onClick={() => {
+          setCancelling(true)
+          onCancel()
+        }}
+      >
+        {cancelling ? 'Cancelling…' : 'Cancel'}
+      </button>
+    </span>
+  )
+}
 
 /** Re-renders once a minute so relative times stay current. */
 function useMinuteTick() {
@@ -19,6 +54,7 @@ export function StatusBar() {
   const refs = useRefs()
   const headColor = useHeadColor()
   const links = useRepoLinks()
+  const { jobs, cancelJob } = useRepo()
   useMinuteTick()
 
   const changes = status?.files.length ?? 0
@@ -47,6 +83,9 @@ export function StatusBar() {
           {stateLabel(status.state)}
         </Link>
       )}
+      {jobs.map((job) => (
+        <JobProgress key={job.id} job={job} onCancel={() => void cancelJob(job.id)} />
+      ))}
       <span className="ml-auto">
         {status?.lastFetch ? `Fetched ${relativeDate(status.lastFetch)}` : remote ? 'Never fetched' : ''}
       </span>

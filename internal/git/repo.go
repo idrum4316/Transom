@@ -66,9 +66,10 @@ type Repo struct {
 	gitDir    string
 	commonDir string
 
-	// writeMu serialises mutating commands so two requests never fight over
-	// index.lock.
-	writeMu sync.Mutex
+	// writeLock serialises mutating commands so two requests never fight
+	// over index.lock. It is a channel rather than a mutex so that a command
+	// waiting for its turn can be cancelled.
+	writeLock chan struct{}
 
 	emptyTreeOnce sync.Once
 	emptyTree     string
@@ -101,7 +102,12 @@ func Open(ctx context.Context, path string) (*Repo, error) {
 	if !filepath.IsAbs(common) {
 		common = filepath.Join(abs, common)
 	}
-	return &Repo{Path: lines[0], gitDir: lines[1], commonDir: filepath.Clean(common)}, nil
+	return &Repo{
+		Path:      lines[0],
+		gitDir:    lines[1],
+		commonDir: filepath.Clean(common),
+		writeLock: make(chan struct{}, 1),
+	}, nil
 }
 
 // Name is the directory name of the work tree.
@@ -125,6 +131,10 @@ type cmdOpts struct {
 	// partial returns whatever was printed, with errTruncated, when the
 	// context ends before the command does.
 	partial bool
+	// progress receives every line git prints on stderr; progress reports
+	// among them are left out of the stderr returned. The command must be
+	// given --progress for there to be any.
+	progress Progress
 }
 
 // capWriter keeps at most max bytes and reports when it overflowed.
@@ -181,8 +191,9 @@ func gitEnv(mutating bool) []string {
 	return env
 }
 
-// command builds a git invocation with the options every call shares.
-func command(ctx context.Context, dir string, o cmdOpts, args []string) *exec.Cmd {
+// command builds a git invocation with the options every call shares. The
+// caller must call waited once the command's Wait (or Run) has returned.
+func command(ctx context.Context, dir string, o cmdOpts, args []string) (cmd *exec.Cmd, waited func()) {
 	full := []string{"-c", "core.quotepath=off", "-c", "color.ui=never"}
 	if !o.mutating {
 		full = append(full, "--no-optional-locks")
@@ -190,26 +201,34 @@ func command(ctx context.Context, dir string, o cmdOpts, args []string) *exec.Cm
 	if o.literal {
 		full = append(full, "--literal-pathspecs")
 	}
-	cmd := exec.CommandContext(ctx, "git", append(full, args...)...)
+	cmd = exec.CommandContext(ctx, "git", append(full, args...)...)
 	cmd.Dir = dir
 	cmd.Env = gitEnv(o.mutating)
 	cmd.Stdin = o.stdin
 	cmd.WaitDelay = 2 * time.Second
-	detach(cmd)
-	return cmd
+	return cmd, detach(cmd)
 }
 
 func run(ctx context.Context, dir string, o cmdOpts, args ...string) (stdout, stderr []byte, err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	cmd := command(ctx, dir, o, args)
+	cmd, waited := command(ctx, dir, o, args)
 	out := &capWriter{max: o.maxOutput, onFull: cancel}
 	var errb bytes.Buffer
 	cmd.Stdout = out
 	cmd.Stderr = &errb
+	var pw *progressWriter
+	if o.progress != nil {
+		pw = &progressWriter{report: o.progress, out: &errb}
+		cmd.Stderr = pw
+	}
 
 	runErr := cmd.Run()
+	waited()
+	if pw != nil {
+		pw.Close()
+	}
 	if out.overflow {
 		return out.buf.Bytes(), errb.Bytes(), errTruncated
 	}
@@ -252,7 +271,7 @@ func (r *Repo) stream(ctx context.Context, fn func(record string) bool, args ...
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	cmd := command(ctx, r.Path, cmdOpts{}, args)
+	cmd, waited := command(ctx, r.Path, cmdOpts{}, args)
 	var errb bytes.Buffer
 	cmd.Stderr = &errb
 	stdout, err := cmd.StdoutPipe()
@@ -260,6 +279,7 @@ func (r *Repo) stream(ctx context.Context, fn func(record string) bool, args ...
 		return err
 	}
 	if err := cmd.Start(); err != nil {
+		waited()
 		return fmt.Errorf("running git: %w", err)
 	}
 
@@ -283,6 +303,7 @@ func (r *Repo) stream(ctx context.Context, fn func(record string) bool, args ...
 		}
 	}
 	waitErr := cmd.Wait()
+	waited()
 	if stopped {
 		return nil
 	}
@@ -326,8 +347,12 @@ func (r *Repo) writePaths(ctx context.Context, args ...string) error {
 }
 
 func (r *Repo) writeOpts(ctx context.Context, o cmdOpts, args ...string) (string, error) {
-	r.writeMu.Lock()
-	defer r.writeMu.Unlock()
+	select {
+	case r.writeLock <- struct{}{}:
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	defer func() { <-r.writeLock }()
 	o.mutating = true
 	out, errb, err := run(ctx, r.Path, o, args...)
 	if err != nil {
