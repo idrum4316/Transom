@@ -296,7 +296,13 @@ export function useRepoLinks() {
   return useMemo(() => {
     const base = repoBase(repoId)
     return {
-      history: (commit?: string) => `${base}/history${commit ? `?commit=${commit}` : ''}`,
+      history: (commit?: string, q?: string) => {
+        const params = new URLSearchParams()
+        if (q) params.set('q', q)
+        if (commit) params.set('commit', commit)
+        const search = params.toString()
+        return `${base}/history${search ? `?${search}` : ''}`
+      },
       search: (q: string) => `${base}/history?q=${encodeURIComponent(q)}`,
       diff: (hash: string, path?: string) =>
         `${base}/commit/${hash}${path ? `?path=${encodeURIComponent(path)}` : ''}`,

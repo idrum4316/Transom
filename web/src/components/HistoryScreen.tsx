@@ -1,4 +1,4 @@
-import { useCallback } from 'react'
+import { useCallback, useEffect } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useCommitColors, useHeadColor } from '../lanes'
 import { plural } from '../lib/format'
@@ -7,6 +7,7 @@ import { useRepoLinks } from '../repo'
 import { useRepoId } from '../repoId'
 import { CommitDetails, WorkingCopySummary } from './CommitDetails'
 import { CommitTable } from './history/CommitTable'
+import { rememberVisit } from './history/lastSearch'
 import { LaneFilter } from './history/LaneFilter'
 import { rowHash, useHistoryRows, useRefFilter, WIP } from './history/useHistoryRows'
 import { Icon } from './Icon'
@@ -35,6 +36,10 @@ export function HistoryScreen() {
   const selectedRow = rowIndex.get(selected)
   const selectedColor =
     selectedRow !== undefined && layout ? layout.nodes[selectedRow].color : (commitColors.get(selected) ?? headColor)
+
+  // So that a diff opened from here can come back to this search.
+  const chosen = selectedParam !== null
+  useEffect(() => rememberVisit(repoId, { q, selected, chosen, head }), [repoId, q, selected, chosen, head])
 
   const select = useCallback(
     (hash: string) => {
