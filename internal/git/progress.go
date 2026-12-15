@@ -70,15 +70,14 @@ func ProgressPercent(line string) (int, bool) {
 // progressWriter sits between git's stderr and the buffer that collects it.
 // Every line goes to report; only those that are not progress reach out.
 // A meter redraws itself by ending each frame with a carriage return, and
-// ends its last frame with a newline.
+// ends its last frame, which isProgressLine recognises, with a newline. A
+// line after an interrupted meter, such as "fatal: early EOF", follows the
+// last carriage return and is kept.
 type progressWriter struct {
 	report Progress
 	out    io.Writer
 	// partial holds the start of a line not yet terminated.
 	partial []byte
-	// inMeter is set after a frame ended by a carriage return, so the line
-	// that ends with the next newline is the meter's last frame.
-	inMeter bool
 }
 
 func (w *progressWriter) Write(p []byte) (int, error) {
@@ -103,13 +102,7 @@ func (w *progressWriter) segment(seg []byte, end byte) {
 	if line != "" && line != "remote:" {
 		w.report(line)
 	}
-	if end == '\r' {
-		w.inMeter = true
-		return
-	}
-	last := w.inMeter
-	w.inMeter = false
-	if last || isProgressLine(line) {
+	if end == '\r' || isProgressLine(line) {
 		return
 	}
 	w.out.Write(append([]byte(line), '\n'))

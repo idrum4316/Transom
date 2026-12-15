@@ -4,6 +4,7 @@ package git
 
 import (
 	"os/exec"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -21,15 +22,42 @@ const killGrace = time.Second
 // Cancelling sends SIGTERM first, which git handles by removing the lock
 // files it holds, so a cancelled fetch does not leave a stale ref lock
 // behind. Whatever is still running a moment later is killed.
-func detach(cmd *exec.Cmd) {
+//
+// The caller must call the returned function once Wait has returned. It
+// stops a pending SIGKILL: with the leader reaped, its pid (which names the
+// group) is free to be reused once the rest of the group has gone too.
+func detach(cmd *exec.Cmd) (waited func()) {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	var (
+		mu    sync.Mutex
+		done  bool
+		timer *time.Timer
+	)
 	cmd.Cancel = func() error {
 		if cmd.Process == nil {
 			return nil
 		}
 		pgid := cmd.Process.Pid
 		err := syscall.Kill(-pgid, syscall.SIGTERM)
-		time.AfterFunc(killGrace, func() { syscall.Kill(-pgid, syscall.SIGKILL) })
+		mu.Lock()
+		defer mu.Unlock()
+		if !done {
+			timer = time.AfterFunc(killGrace, func() {
+				mu.Lock()
+				defer mu.Unlock()
+				if !done {
+					syscall.Kill(-pgid, syscall.SIGKILL)
+				}
+			})
+		}
 		return err
+	}
+	return func() {
+		mu.Lock()
+		defer mu.Unlock()
+		done = true
+		if timer != nil {
+			timer.Stop()
+		}
 	}
 }

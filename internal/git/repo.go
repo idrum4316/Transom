@@ -191,8 +191,9 @@ func gitEnv(mutating bool) []string {
 	return env
 }
 
-// command builds a git invocation with the options every call shares.
-func command(ctx context.Context, dir string, o cmdOpts, args []string) *exec.Cmd {
+// command builds a git invocation with the options every call shares. The
+// caller must call waited once the command's Wait (or Run) has returned.
+func command(ctx context.Context, dir string, o cmdOpts, args []string) (cmd *exec.Cmd, waited func()) {
 	full := []string{"-c", "core.quotepath=off", "-c", "color.ui=never"}
 	if !o.mutating {
 		full = append(full, "--no-optional-locks")
@@ -200,20 +201,19 @@ func command(ctx context.Context, dir string, o cmdOpts, args []string) *exec.Cm
 	if o.literal {
 		full = append(full, "--literal-pathspecs")
 	}
-	cmd := exec.CommandContext(ctx, "git", append(full, args...)...)
+	cmd = exec.CommandContext(ctx, "git", append(full, args...)...)
 	cmd.Dir = dir
 	cmd.Env = gitEnv(o.mutating)
 	cmd.Stdin = o.stdin
 	cmd.WaitDelay = 2 * time.Second
-	detach(cmd)
-	return cmd
+	return cmd, detach(cmd)
 }
 
 func run(ctx context.Context, dir string, o cmdOpts, args ...string) (stdout, stderr []byte, err error) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	cmd := command(ctx, dir, o, args)
+	cmd, waited := command(ctx, dir, o, args)
 	out := &capWriter{max: o.maxOutput, onFull: cancel}
 	var errb bytes.Buffer
 	cmd.Stdout = out
@@ -225,6 +225,7 @@ func run(ctx context.Context, dir string, o cmdOpts, args ...string) (stdout, st
 	}
 
 	runErr := cmd.Run()
+	waited()
 	if pw != nil {
 		pw.Close()
 	}
@@ -270,7 +271,7 @@ func (r *Repo) stream(ctx context.Context, fn func(record string) bool, args ...
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	cmd := command(ctx, r.Path, cmdOpts{}, args)
+	cmd, waited := command(ctx, r.Path, cmdOpts{}, args)
 	var errb bytes.Buffer
 	cmd.Stderr = &errb
 	stdout, err := cmd.StdoutPipe()
@@ -278,6 +279,7 @@ func (r *Repo) stream(ctx context.Context, fn func(record string) bool, args ...
 		return err
 	}
 	if err := cmd.Start(); err != nil {
+		waited()
 		return fmt.Errorf("running git: %w", err)
 	}
 
@@ -301,6 +303,7 @@ func (r *Repo) stream(ctx context.Context, fn func(record string) bool, args ...
 		}
 	}
 	waitErr := cmd.Wait()
+	waited()
 	if stopped {
 		return nil
 	}

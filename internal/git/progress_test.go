@@ -55,6 +55,45 @@ func TestProgressWriter(t *testing.T) {
 	}
 }
 
+func TestProgressWriterInterruptedMeter(t *testing.T) {
+	// A transfer that dies mid-meter: the error follows the last frame's
+	// carriage return, and must not be taken for the meter's last frame.
+	for _, tc := range []struct{ stderr, want string }{
+		{
+			"Receiving objects:  45% (450/1000), 1.2 MiB | 2 MiB/s\rReceiving objects:  46% (460/1000)\rfatal: early EOF\nfatal: fetch-pack: invalid index-pack output\n",
+			"fatal: early EOF\nfatal: fetch-pack: invalid index-pack output\n",
+		},
+		{
+			"Writing objects:  10% (1/10)\rfatal: the remote end hung up unexpectedly\n",
+			"fatal: the remote end hung up unexpectedly\n",
+		},
+		{
+			// Without a line end when the stream ends.
+			"Counting objects:  50% (2/4)\rerror: cut short",
+			"error: cut short\n",
+		},
+		{
+			// An unfinished frame left when the stream ends is still progress.
+			"Counting objects:  50% (2/4)\rCounting objects: 100% (4/4), done.",
+			"",
+		},
+	} {
+		for _, size := range []int{1, 5, len(tc.stderr)} {
+			var out bytes.Buffer
+			w := &progressWriter{report: func(string) {}, out: &out}
+			for s := tc.stderr; s != ""; {
+				n := min(size, len(s))
+				w.Write([]byte(s[:n]))
+				s = s[n:]
+			}
+			w.Close()
+			if out.String() != tc.want {
+				t.Errorf("%q in chunks of %d: kept %q, want %q", tc.stderr, size, out.String(), tc.want)
+			}
+		}
+	}
+}
+
 func TestProgressPercent(t *testing.T) {
 	for line, want := range map[string]int{
 		"Receiving objects:  45% (450/1000), 1.20 MiB | 2.00 MiB/s": 45,
