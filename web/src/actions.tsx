@@ -1,6 +1,6 @@
 import { useMemo, type ReactNode } from 'react'
 import type { ActionBodies } from './api/actions'
-import type { Branch, FileStatus, Stash } from './api/types'
+import type { Branch, FileDiff, FileStatus, Stash } from './api/types'
 import { plural, shortHash } from './lib/format'
 import { useStatus } from './queries'
 import { useRepo } from './repo'
@@ -161,6 +161,52 @@ export function useActions() {
       stageLines: (body: ActionBodies['stage-lines']) => run('stage-lines', body, { fail: 'Could not stage' }),
       unstageLines: (body: ActionBodies['unstage-lines']) =>
         run('unstage-lines', body, { fail: 'Could not unstage' }),
+
+      /**
+       * Asks, then discards changed lines of a file's unstaged diff. hunk
+       * says they are one whole hunk, for the wording. after runs once they
+       * are gone, while the dialog still shows its spinner: it reloads the
+       * diff, so that no lines are picked from the old one meanwhile.
+       */
+      discardLines: (
+        diff: FileDiff,
+        lines: { old: number[]; new: number[] },
+        { hunk, after }: { hunk: boolean; after?: () => Promise<unknown> },
+      ) => {
+        const count = lines.old.length + lines.new.length
+        const path = <Code>{diff.path}</Code>
+        // A new file has no staged version to go back to: lines discarded
+        // are removed from it, and with all of them, the file goes.
+        const added = diff.status === 'added'
+        const deletes = added && count === diff.additions + diff.deletions
+        const what = hunk ? 'This hunk' : count === 1 ? 'This line' : 'These lines'
+        const body = deletes ? (
+          <>Every line of {path} is new, so discarding them deletes the file.</>
+        ) : added ? (
+          <>
+            {what} {count === 1 || hunk ? 'is' : 'are'} removed from {path}.
+          </>
+        ) : count === 1 || hunk ? (
+          <>
+            {what} of {path} goes back to its last staged version.
+          </>
+        ) : (
+          <>
+            {what} of {path} go back to their last staged version.
+          </>
+        )
+        openDialog({
+          type: 'confirm',
+          title: deletes ? 'Delete this file?' : hunk ? 'Discard this hunk?' : `Discard ${plural(count, 'line')}?`,
+          body: <>{body} This cannot be undone.</>,
+          confirm: deletes ? 'Delete file' : 'Discard',
+          danger: true,
+          action: async () => {
+            const body = { path: diff.path, version: diff.version ?? '', ...lines }
+            if (await run('discard-lines', body, { fail: 'Could not discard' })) await after?.()
+          },
+        })
+      },
 
       discard: (files: FileStatus[]) => {
         const paths = files.map((f) => f.path)

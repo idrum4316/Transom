@@ -26,9 +26,9 @@ const LINE_HEIGHT = 21
 const cls = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ')
 
 /**
- * What the hunks of a working-copy diff offer: a button in each header that
- * stages (or unstages) the hunk, and line numbers that pick out single lines
- * for it to take instead.
+ * What the hunks of a working-copy diff offer: buttons in each header that
+ * stage (or unstage) the hunk, or discard it, and line numbers that pick out
+ * single lines for them to take instead.
  */
 interface HunkStaging {
   verb: 'Stage' | 'Unstage'
@@ -41,6 +41,8 @@ interface HunkStaging {
   /** The pointer moved onto a changed line's number while pressed. */
   onDrag: (key: LineKey) => void
   onHunk: (hunk: DiffHunk) => void
+  /** Discards the hunk, or the selection; unstaged diffs only. */
+  onDiscard?: (hunk: DiffHunk) => void
 }
 
 interface HunkProps {
@@ -70,28 +72,35 @@ function gutter(key: LineKey | undefined, staging: HunkStaging | undefined) {
 }
 
 function HunkHead({ hunk, count, staging, span }: Omit<HunkProps, 'picked'> & { span?: number }) {
-  const verb = staging?.verb
+  if (!staging) {
+    return (
+      <div className="cd hunk hunk-head" style={{ gridColumn: span ? `span ${span}` : undefined }}>
+        <span className="min-w-0 flex-1">{hunkHeader(hunk)}</span>
+      </div>
+    )
+  }
+  const { verb, blocked, onDiscard } = staging
+  const off = !!blocked || staging.busy
+  const what = count > 0 ? plural(count, 'line') : 'hunk'
+  const tip = (verb: string) =>
+    blocked
+      ? undefined
+      : count > 0
+        ? `${verb} the selected lines. Esc clears the selection.`
+        : `${verb} this hunk, or select lines by their numbers to ${verb.toLowerCase()} just those`
   return (
     <div className="cd hunk hunk-head" style={{ gridColumn: span ? `span ${span}` : undefined }}>
       <span className="min-w-0 flex-1">{hunkHeader(hunk)}</span>
-      {staging && (
-        <span className="flex-none" title={staging.blocked}>
-          <button
-            className="hb"
-            disabled={!!staging.blocked || staging.busy}
-            title={
-              staging.blocked
-                ? undefined
-                : count > 0
-                  ? `${verb} the selected lines. Esc clears the selection.`
-                  : `${verb} this hunk, or select lines by their numbers to ${verb?.toLowerCase()} just those`
-            }
-            onClick={() => staging.onHunk(hunk)}
-          >
-            {verb} {count > 0 ? plural(count, 'line') : 'hunk'}
+      <span className="flex flex-none gap-1.5" title={blocked}>
+        {onDiscard && (
+          <button className="hb hb-discard" disabled={off} title={tip('Discard')} onClick={() => onDiscard(hunk)}>
+            Discard {what}
           </button>
-        </span>
-      )}
+        )}
+        <button className="hb" disabled={off} title={tip(verb)} onClick={() => staging.onHunk(hunk)}>
+          {verb} {what}
+        </button>
+      </span>
     </div>
   )
 }
@@ -244,14 +253,22 @@ export function DiffBody({
   )
 }
 
-/** Staging or unstaging parts of a working-copy file, for DiffPane to offer. */
+/** Staging, unstaging or discarding parts of a working-copy file, for DiffPane to offer. */
 export interface PaneStaging {
   verb: 'Stage' | 'Unstage'
-  /** The whole file is being staged or unstaged. */
+  /** Something else is changing the file's diff, such as staging the whole file. */
   busy: boolean
   /** Stages (or unstages) these changed lines of diff; resolves to whether that worked. */
-  apply: (diff: FileDiff, lines: { old: number[]; new: number[] }) => Promise<boolean>
+  apply: (diff: FileDiff, lines: LineNumbers) => Promise<boolean>
+  /**
+   * Discards these changed lines of diff once the user confirms, and runs
+   * after when they are gone. hunk says they are one whole hunk. Set for
+   * unstaged diffs only.
+   */
+  discard?: (diff: FileDiff, lines: LineNumbers, opts: { hunk: boolean; after: () => Promise<unknown> }) => void
 }
+
+type LineNumbers = ReturnType<typeof lineNumbers>
 
 const NO_SELECTION = { id: '', keys: NONE }
 
@@ -327,6 +344,17 @@ function useHunkStaging(
     }
   }, [])
 
+  // The confirmation dialog shows its own progress, and keeps the page out
+  // of reach until the diff has been loaded again.
+  const discardHunk = useCallback((hunk: DiffHunk) => {
+    const { diff, pane, selected, refetch } = latest.current
+    if (!diff || !pane?.discard) return
+    pane.discard(diff, lineNumbers(hunkTarget(hunk, selected)), {
+      hunk: !pickedIn(hunk, selected),
+      after: () => refetch({ cancelRefetch: false }),
+    })
+  }, [])
+
   const hasSelection = selected.size > 0
   useEffect(() => {
     if (!hasSelection) return
@@ -340,7 +368,8 @@ function useHunkStaging(
 
   const verb = pane?.verb
   const versioned = !!diff?.version
-  const doing = verb?.toLowerCase()
+  const canDiscard = !!pane?.discard
+  const doing = canDiscard ? `${verb?.toLowerCase()} or discard` : verb?.toLowerCase()
   const blocked = hideWhitespace
     ? `Show whitespace changes to ${doing} hunks or lines`
     : diff?.truncated
@@ -350,9 +379,17 @@ function useHunkStaging(
   const staging = useMemo<HunkStaging | undefined>(
     () =>
       verb && versioned
-        ? { verb, blocked, busy, onPress: press, onDrag: extend, onHunk: (h) => void stageHunk(h) }
+        ? {
+            verb,
+            blocked,
+            busy,
+            onPress: press,
+            onDrag: extend,
+            onHunk: (h) => void stageHunk(h),
+            onDiscard: canDiscard ? discardHunk : undefined,
+          }
         : undefined,
-    [verb, versioned, blocked, busy, press, extend, stageHunk],
+    [verb, versioned, blocked, busy, press, extend, stageHunk, canDiscard, discardHunk],
   )
   return { staging, selected }
 }

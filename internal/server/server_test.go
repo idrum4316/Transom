@@ -426,6 +426,32 @@ func TestStageLinesAPI(t *testing.T) {
 	}
 }
 
+func TestDiscardLinesAPI(t *testing.T) {
+	f := newFixture(t, "")
+	base := "/api/repos/" + f.id
+	name := filepath.Join(f.repo, "a.txt")
+	if err := os.WriteFile(name, []byte("zero\none\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	code, body, _ := f.do("GET", base+"/diff?scope=unstaged&path=a.txt", "")
+	var d struct{ Version string }
+	if code != http.StatusOK || json.Unmarshal([]byte(body), &d) != nil || d.Version == "" {
+		t.Fatalf("diff: %d %s", code, body)
+	}
+	if code, body, _ := f.do("POST", base+"/discard-lines", `{"path":"a.txt","version":"`+d.Version+`","new":[3]}`); code != http.StatusOK {
+		t.Fatalf("discard-lines: %d %s", code, body)
+	}
+	if got, err := os.ReadFile(name); err != nil || string(got) != "zero\none\n" {
+		t.Errorf("work tree after discard-lines = %q, %v", got, err)
+	}
+	if code, body, _ := f.do("POST", base+"/discard-lines", `{"path":"a.txt","version":"`+d.Version+`","new":[1]}`); code != http.StatusConflict {
+		t.Errorf("stale discard-lines: %d %s, want 409", code, body)
+	}
+	if code, body, _ := f.do("POST", base+"/discard-lines", `{"path":"a.txt","version":"x","new":[1],"oldPath":"b.txt"}`); code != http.StatusBadRequest {
+		t.Errorf("discard-lines with oldPath: %d %s, want 400", code, body)
+	}
+}
+
 func TestStashDropNeedsIndex(t *testing.T) {
 	f := newFixture(t, "")
 	base := "/api/repos/" + f.id

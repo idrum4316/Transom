@@ -329,13 +329,14 @@ export function ChangesScreen() {
               ? undefined
               : {
                   verb: current.staged ? 'Unstage' : 'Stage',
-                  busy: !!(busy.stage || busy.unstage),
+                  busy: !!(busy.stage || busy.unstage || busy.discard || busy['discard-lines']),
                   apply: (diff, lines) => {
                     const body = { path: diff.path, version: diff.version ?? '', ...lines }
                     return current.staged
                       ? actions.unstageLines({ ...body, oldPath: diff.oldPath })
                       : actions.stageLines(body)
                   },
+                  discard: current.staged ? undefined : actions.discardLines,
                 }
           }
         />

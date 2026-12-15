@@ -10,7 +10,8 @@ import (
 
 // Staging part of a file: the user picks hunks or single lines out of the
 // diff shown to them, and only those changes move into (or out of) the
-// index, the way `git add -p` and `git reset -p` do it.
+// index, the way `git add -p` and `git reset -p` do it, or are thrown out of
+// the work tree, the way `git checkout -p` does it.
 
 // ErrStale is returned when lines were picked from a diff that no longer
 // matches the file, so their numbers may name other lines now.
@@ -30,17 +31,38 @@ type Lines struct {
 // diff the lines were picked from; if the diff has changed since, nothing
 // is staged and ErrStale is returned.
 func (r *Repo) StageLines(ctx context.Context, path, version string, sel Lines) error {
-	return r.applyLines(ctx, DiffRequest{Scope: "unstaged", Path: path}, version, sel, false)
+	return r.applyLines(ctx, DiffRequest{Scope: "unstaged", Path: path}, version, sel, stageLines)
 }
 
 // UnstageLines takes the changes sel picks out of path's staged diff back
 // out of the index, leaving them in the work tree. oldPath is the path the
 // file was renamed from, if it was. version is as for StageLines.
 func (r *Repo) UnstageLines(ctx context.Context, path, oldPath, version string, sel Lines) error {
-	return r.applyLines(ctx, DiffRequest{Scope: "staged", Path: path, OldPath: oldPath}, version, sel, true)
+	return r.applyLines(ctx, DiffRequest{Scope: "staged", Path: path, OldPath: oldPath}, version, sel, unstageLines)
 }
 
-func (r *Repo) applyLines(ctx context.Context, req DiffRequest, version string, sel Lines, reverse bool) error {
+// DiscardLines throws away the changes sel picks out of path's unstaged
+// diff: those lines of the work tree go back to what the index holds, and
+// the index is left as it is. Discarding every line of an untracked file
+// deletes it. version is as for StageLines.
+func (r *Repo) DiscardLines(ctx context.Context, path, version string, sel Lines) error {
+	return r.applyLines(ctx, DiffRequest{Scope: "unstaged", Path: path}, version, sel, discardLines)
+}
+
+// lineOp is what applyLines does with the lines picked.
+type lineOp int
+
+const (
+	stageLines lineOp = iota
+	unstageLines
+	discardLines
+)
+
+func (op lineOp) verb() string {
+	return [...]string{"stage", "unstage", "discard"}[op]
+}
+
+func (r *Repo) applyLines(ctx context.Context, req DiffRequest, version string, sel Lines, op lineOp) error {
 	if version == "" {
 		return invalidf("missing version")
 	}
@@ -52,11 +74,14 @@ func (r *Repo) applyLines(ctx context.Context, req DiffRequest, version string, 
 		return err
 	}
 	if c.conflicted {
+		if op == discardLines {
+			return invalidf("%s has conflicts; resolve them before discarding parts of it", req.Path)
+		}
 		return invalidf("%s has conflicts; resolve them, then stage the whole file", req.Path)
 	}
 	out, err := r.readOpts(ctx, c.opts, c.args...)
 	if errors.Is(err, errTruncated) {
-		return invalidf("this diff is too large to stage in parts")
+		return invalidf("this diff is too large to %s in parts", op.verb())
 	}
 	if err != nil {
 		return err
@@ -66,13 +91,19 @@ func (r *Repo) applyLines(ctx context.Context, req DiffRequest, version string, 
 		return ErrStale
 	}
 	if d.binary {
-		return invalidf("a binary file can only be staged whole")
+		return invalidf("a binary file can only be %sd whole", op.verb())
 	}
+	// Discarding is unstaging from the work tree instead of the index: both
+	// take the picked changes back off the diff's new side.
+	reverse := op != stageLines
 	patch, err := partialPatch(d, req.Path, sel, reverse)
 	if err != nil {
 		return err
 	}
-	args := []string{"apply", "--cached", "--whitespace=nowarn"}
+	args := []string{"apply", "--whitespace=nowarn"}
+	if op != discardLines {
+		args = append(args, "--cached")
+	}
 	if reverse {
 		args = append(args, "--reverse")
 	}
@@ -87,8 +118,9 @@ func (r *Repo) applyLines(ctx context.Context, req DiffRequest, version string, 
 // changes: staging them, when d runs from the index to the work tree. With
 // reverse it is meant for `git apply --reverse`, which takes d's new side to
 // the new side less the picked changes: unstaging them, when d runs from
-// HEAD to the index. Either way, the side being matched against the index
-// is left as it is, and the patch only decides what the other side holds.
+// HEAD to the index, or discarding them, when d runs from the index to the
+// work tree. Either way, the side being matched against the file is left as
+// it is, and the patch only decides what the other side holds.
 func partialPatch(d *rawDiff, path string, sel Lines, reverse bool) (string, error) {
 	oldPicked := make(map[int]bool, len(sel.Old))
 	for _, n := range sel.Old {
@@ -166,7 +198,8 @@ func partialPatch(d *rawDiff, path string, sel Lines, reverse bool) (string, err
 	// The patch edits the file in place, unless the file is created or
 	// deleted on the matched side, or every change is taken so that the
 	// file itself comes or goes: staging lines of an untracked file,
-	// unstaging lines of a deleted one, all of a new or deleted file.
+	// unstaging or discarding lines of a deleted one, all of a new or
+	// deleted file.
 	a, b := quotePath("a/", path), quotePath("b/", path)
 	mode := d.mode
 	if mode == "" {

@@ -17,6 +17,12 @@ export interface ActionBodies {
   'stage-lines': LinesBody
   /** Unstages some changes of a file's staged diff, as stage-lines stages them. */
   'unstage-lines': LinesBody & { oldPath?: string }
+  /**
+   * Throws away some changes of a file's unstaged diff, named as for
+   * stage-lines: those lines of the work tree go back to the index's.
+   * Discarding every line of an untracked file deletes it.
+   */
+  'discard-lines': LinesBody
   discard: { paths: string[] }
   commit: { message: string; amend?: boolean }
   checkout: { ref: string; kind: 'branch' | 'remote' | 'commit' | 'tag' }
@@ -98,6 +104,7 @@ export const actionRefreshes: { readonly [K in ActionName]: readonly Refresh[] }
   unstage: workingCopy,
   'stage-lines': workingCopy,
   'unstage-lines': workingCopy,
+  'discard-lines': workingCopy,
   discard: workingCopy,
   commit: workingCopy,
   checkout: workingCopy,
