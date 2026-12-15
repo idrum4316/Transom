@@ -63,8 +63,8 @@ export function CommitTable({ history, selected, onSelect, scrollKey, fileCount,
     if (hasNextPage && !isFetchingNextPage && lastVisible >= rows.length - 60) void fetchNextPage()
   }, [hasNextPage, isFetchingNextPage, fetchNextPage, lastVisible, rows.length])
 
-  const scrollMemory = useScrollMemory(scrollKey, rows.length, virtualizer)
-  useRevealCommit(selected, history, virtualizer, scrollMemory.restoring)
+  const scrollMemory = useScrollMemory(scrollKey, selected, history, virtualizer)
+  useRevealCommit(selected, history, virtualizer, scrollMemory.keeps)
 
   function onKeyDown(e: KeyboardEvent) {
     const step = e.key === 'ArrowDown' || e.key === 'j' ? 1 : e.key === 'ArrowUp' || e.key === 'k' ? -1 : 0

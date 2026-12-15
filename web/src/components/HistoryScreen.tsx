@@ -23,7 +23,8 @@ export function HistoryScreen() {
   const q = params.get('q') ?? ''
   const selectedParam = params.get('commit')
 
-  const history = useHistoryRows(useRefFilter(), q)
+  const refFilter = useRefFilter()
+  const history = useHistoryRows(refFilter, q)
   const { log, rows, rowIndex, layout } = history
   const fileCount = status?.files.length ?? 0
   const head = status?.head ?? ''
@@ -79,7 +80,7 @@ export function HistoryScreen() {
 
           <CommitTable history={history} selected={selected}
             onSelect={select}
-            scrollKey={`${repoId}\n${q}`}
+            scrollKey={[repoId, q, ...refFilter].join('\n')}
             fileCount={fileCount}>
             {log.isFetchingNextPage && <p className="m-0 px-4 py-3 text-xs text-muted">Loading older commits…</p>}
             {loading && <p className="m-0 px-4 py-6 text-muted">Loading history…</p>}
