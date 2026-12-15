@@ -1,0 +1,196 @@
+import { useVirtualizer } from '@tanstack/react-virtual'
+import { ContextMenu } from 'radix-ui'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import type { Commit } from '../../api/types'
+import { commitCommands as cc, menuEntries, useRepoCtx } from '../../commands'
+import { useColorOf, useHeadColor } from '../../lanes'
+import { graphWidth, ROW_HEIGHT } from '../../lib/graph'
+import { useRefs } from '../../queries'
+import { CommitGraph } from '../CommitGraph'
+import { renderEntries, type MenuEntry } from '../Menu'
+import { CommitRow, WipRow } from './CommitRows'
+import { rowHash, WIP, type HistoryRows } from './useHistoryRows'
+import { useRevealCommit } from './useRevealCommit'
+
+const HEADER_HEIGHT = 32
+const MAX_GRAPH_WIDTH = 300
+
+interface Props {
+  history: HistoryRows
+  selected: string
+  onSelect: (hash: string) => void
+  /** Files in the uncommitted-changes row. */
+  fileCount: number
+  /** Status lines shown below the table. */
+  children?: ReactNode
+}
+
+/**
+ * The virtualised commit table with the graph drawn over it. It pages in
+ * older commits as they come into view, keeps the selected commit in view,
+ * moves the selection with the arrow keys and offers a context menu per
+ * commit.
+ */
+export function CommitTable({ history, selected, onSelect, fileCount, children }: Props) {
+  const { rows, rowIndex, layout, kinds, log } = history
+  const refs = useRefs()
+  const colorOf = useColorOf()
+  const headColor = useHeadColor()
+  const repo = useRepoCtx()
+  const remoteNames = useMemo(() => refs?.remotes.map((r) => r.name) ?? [], [refs])
+  const selectedRow = rowIndex.get(selected)
+  const colorAt = (i: number) => (layout ? layout.nodes[i].color : headColor)
+
+  const scroller = useRef<HTMLDivElement>(null)
+  const virtualizer = useVirtualizer({
+    count: rows.length,
+    getScrollElement: () => scroller.current,
+    estimateSize: () => ROW_HEIGHT,
+    overscan: 16,
+    scrollMargin: HEADER_HEIGHT,
+    scrollPaddingStart: HEADER_HEIGHT,
+  })
+  const items = virtualizer.getVirtualItems()
+  const firstVisible = items[0]?.index ?? 0
+  const lastVisible = items[items.length - 1]?.index ?? 0
+
+  // Load the next page as the end of the list comes into view.
+  const { hasNextPage, isFetchingNextPage, fetchNextPage } = log
+  useEffect(() => {
+    if (hasNextPage && !isFetchingNextPage && lastVisible >= rows.length - 60) void fetchNextPage()
+  }, [hasNextPage, isFetchingNextPage, fetchNextPage, lastVisible, rows.length])
+
+  useRevealCommit(selected, history, virtualizer)
+
+  function onKeyDown(e: KeyboardEvent) {
+    const step = e.key === 'ArrowDown' || e.key === 'j' ? 1 : e.key === 'ArrowUp' || e.key === 'k' ? -1 : 0
+    if (step === 0 || e.metaKey || e.ctrlKey || e.altKey || rows.length === 0) return
+    e.preventDefault()
+    const at = selectedRow ?? (step > 0 ? -1 : rows.length)
+    onSelect(rowHash(rows[Math.min(rows.length - 1, Math.max(0, at + step))]))
+  }
+
+  // One context menu serves every row; it is filled in for the row under
+  // the pointer when it opens.
+  const [menuCommit, setMenuCommit] = useState<Commit | null>(null)
+  const commitMenu = (c: Commit): MenuEntry[] =>
+    menuEntries({ ...repo, hash: c.hash, subject: c.subject, isHead: c.head === true }, [
+      cc.checkout,
+      cc.createBranch,
+      cc.createTag,
+      'separator',
+      cc.cherryPick,
+      cc.revert,
+      cc.reset,
+      'separator',
+      cc.copyHash,
+    ])
+
+  const gw = layout ? Math.min(MAX_GRAPH_WIDTH, Math.max(100, graphWidth(layout.columns))) : 36
+  const padTop = items.length > 0 ? items[0].start - HEADER_HEIGHT : 0
+  const padBottom = items.length > 0 ? virtualizer.getTotalSize() - items[items.length - 1].end : 0
+
+  return (
+    <ContextMenu.Root>
+      <ContextMenu.Trigger asChild>
+        <div
+          ref={scroller}
+          className="relative min-h-0 flex-1 overflow-auto outline-none"
+          tabIndex={0}
+          role="region"
+          aria-label="Commit history"
+          onKeyDown={onKeyDown}
+          onContextMenu={(e) => {
+            const hash = (e.target as HTMLElement).closest('tr')?.dataset.hash
+            const index = hash ? rowIndex.get(hash) : undefined
+            const row = index !== undefined ? rows[index] : undefined
+            if (row?.kind === 'commit') {
+              setMenuCommit(row.commit)
+              onSelect(row.commit.hash)
+            } else {
+              // Nothing to offer here; leave the browser's menu alone too.
+              e.preventDefault()
+            }
+          }}
+        >
+          <div className="relative min-w-[760px]">
+            <table className="t" aria-rowcount={rows.length + 1}>
+              <colgroup>
+                <col style={{ width: gw }} />
+                <col />
+                <col style={{ width: 164 }} />
+                <col style={{ width: 104 }} />
+                <col style={{ width: 88 }} />
+              </colgroup>
+              <thead>
+                <tr>
+                  <th scope="col">{layout ? 'Graph' : ''}</th>
+                  <th scope="col">Description</th>
+                  <th scope="col">Author</th>
+                  <th scope="col">Date</th>
+                  <th scope="col">Commit</th>
+                </tr>
+              </thead>
+              <tbody>
+                {padTop > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={5} style={{ height: padTop, padding: 0 }} />
+                  </tr>
+                )}
+                {items.map((item) => {
+                  const row = rows[item.index]
+                  if (row.kind === 'wip') {
+                    return (
+                      <WipRow
+                        key={WIP}
+                        files={fileCount}
+                        selected={selected === WIP}
+                        color={colorAt(item.index)}
+                        onSelect={() => onSelect(WIP)}
+                      />
+                    )
+                  }
+                  return (
+                    <CommitRow
+                      key={row.commit.hash}
+                      commit={row.commit}
+                      selected={selected === row.commit.hash}
+                      color={colorAt(item.index)}
+                      colorOf={colorOf}
+                      headColor={headColor}
+                      remotes={remoteNames}
+                      flat={!layout}
+                      onSelect={onSelect}
+                    />
+                  )
+                })}
+                {padBottom > 0 && (
+                  <tr aria-hidden="true">
+                    <td colSpan={5} style={{ height: padBottom, padding: 0 }} />
+                  </tr>
+                )}
+              </tbody>
+            </table>
+            {layout && rows.length > 0 && (
+              <CommitGraph
+                layout={layout}
+                kinds={kinds}
+                first={firstVisible}
+                last={lastVisible}
+                width={gw}
+                top={HEADER_HEIGHT}
+              />
+            )}
+          </div>
+
+          {children}
+        </div>
+      </ContextMenu.Trigger>
+      <ContextMenu.Portal>
+        <ContextMenu.Content className="menu">
+          {menuCommit && renderEntries(commitMenu(menuCommit), ContextMenu)}
+        </ContextMenu.Content>
+      </ContextMenu.Portal>
+    </ContextMenu.Root>
+  )
+}

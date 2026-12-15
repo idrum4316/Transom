@@ -1,39 +1,11 @@
 import { Dialog, VisuallyHidden } from 'radix-ui'
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
-import {
-  branchCommands as bc,
-  commitCommands as cc,
-  repoCommands as rc,
-  useRepoCtx,
-  type Command,
-  type CommitCtx,
-} from '../commands'
-import { useColorOf, useCommitColors, useHeadColor } from '../lanes'
-import { sortBranches, tint } from '../lib/colors'
-import { relativeDate, shortHash, splitPath } from '../lib/format'
-import { useCommit, usePaletteSearch, useRecentCommits, useRefs, useStatus } from '../queries'
-import { useRepo, useRepoLinks } from '../repo'
-import { setPrefs, type Theme } from '../state/prefs'
+import { useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { useHeadColor } from '../lanes'
+import { tint } from '../lib/colors'
+import { useRepo } from '../repo'
 import { modKey } from './Header'
-import { Icon, type IconName } from './Icon'
-
-type Group = 'Branches' | 'Commands' | 'Commits'
-
-interface Item {
-  id: string
-  group: Group
-  /** Text the query is matched against. */
-  text: string
-  render: (query: string) => ReactNode
-  /** Shown at the right edge while the item is active. */
-  verb?: string
-  /** Static content at the right edge. */
-  trailing?: ReactNode
-  /** Tint of the active row; defaults to the current branch's colour. */
-  color?: string
-  run: (opts: { newTab: boolean }) => void
-}
+import { Icon } from './Icon'
+import { CHECKOUT_BRANCH, useBranchItems, useCommandItems, useCommitItems, type Group, type Item } from './palette/items'
 
 const modes: { prefix: string; label: string; group: Group }[] = [
   { prefix: '>', label: 'commands', group: 'Commands' },
@@ -42,19 +14,6 @@ const modes: { prefix: string; label: string; group: Group }[] = [
 ]
 
 const LIMITS: Record<Group, number> = { Branches: 4, Commands: 6, Commits: 5 }
-
-/** Wraps the first occurrence of query in <mark>. */
-function Highlight({ text, query }: { text: string; query: string }) {
-  const i = query ? text.toLowerCase().indexOf(query.toLowerCase()) : -1
-  if (i < 0) return <>{text}</>
-  return (
-    <>
-      {text.slice(0, i)}
-      <mark>{text.slice(i, i + query.length)}</mark>
-      {text.slice(i + query.length)}
-    </>
-  )
-}
 
 /** Lower is better; -1 means no match. Prefix and word-start matches rank first. */
 function score(text: string, query: string): number {
@@ -95,204 +54,20 @@ export function CommandPalette() {
 }
 
 function PaletteBody({ initial }: { initial: string }) {
-  const { closePalette, openDialog } = useRepo()
-  const refs = useRefs()
-  const status = useStatus()
-  const colorOf = useColorOf()
+  const { closePalette } = useRepo()
   const headColor = useHeadColor()
-  const commitColors = useCommitColors()
-  const recent = useRecentCommits()
-  const repo = useRepoCtx()
-  const links = useRepoLinks()
-  const navigate = useNavigate()
-  const [params] = useSearchParams()
 
   const [input, setInput] = useState(initial)
   const mode = modes.find((m) => input.startsWith(m.prefix))
   const query = (mode ? input.slice(1) : input).trim()
   const searchText = useDebounced(query, 160)
 
-  const selectedHash = params.get('commit') ?? status?.head ?? ''
-
-  const found = usePaletteSearch(searchText, searchText.length >= 2 && (!mode || mode.group === 'Commits'))
-
-  // Subject of the selected commit for confirmation dialogs; usually already
-  // loaded for the history screen's details panel.
-  const selectedCommit = useCommit(selectedHash && selectedHash !== 'wip' ? selectedHash : undefined)
-  const selectedSubject =
-    (selectedCommit.isPlaceholderData ? undefined : selectedCommit.data?.subject) ??
-    recent?.find((c) => c.hash === selectedHash)?.subject ??
-    shortHash(selectedHash)
-  const selectedIsHead =
-    (selectedCommit.isPlaceholderData ? undefined : selectedCommit.data?.head) ?? selectedHash === repo.head
-  // The commit that commit commands act on, if any.
-  const selected = useMemo(
-    (): CommitCtx | undefined =>
-      selectedHash && selectedHash !== 'wip'
-        ? { ...repo, hash: selectedHash, subject: selectedSubject, isHead: selectedIsHead }
-        : undefined,
-    [repo, selectedHash, selectedSubject, selectedIsHead],
-  )
-
-  // True once the server's answer for exactly this query has arrived. Until
-  // then commits are matched locally, like everything else.
-  const fromServer = searchText.length >= 2 && searchText === query && !!found.data && !found.isPlaceholderData
-
-  const items = useMemo(() => {
-    const open = (url: string, newTab: boolean) => (newTab ? window.open(url, '_blank') : navigate(url))
-    const list: Item[] = []
-
-    // Branches
-    for (const b of sortBranches(refs?.branches ?? [], refs?.defaultBranch ?? '')) {
-      const color = colorOf(b.name)
-      const [dir, name] = splitPath(b.name)
-      const sync = [b.ahead > 0 && `↑${b.ahead}`, b.behind > 0 && `↓${b.behind}`].filter(Boolean).join(' ')
-      list.push({
-        id: `b:${b.name}`,
-        group: 'Branches',
-        text: b.name,
-        color,
-        verb: b.current ? 'Show' : 'Switch',
-        render: (q) => (
-          <>
-            <span className="dot" style={{ background: color }} />
-            <span className="mono truncate text-[13px]">
-              <BranchName dir={dir} name={name} full={b.name} query={q} />
-            </span>
-            {b.current && (
-              <span className="ref" style={{ color, boxShadow: `inset 0 0 0 1px ${tint(color, 40)}` }}>
-                current{sync && ` · ${sync}`}
-              </span>
-            )}
-          </>
-        ),
-        trailing: !b.current && sync ? <span className="mono text-xs text-muted">{sync}</span> : undefined,
-        run: ({ newTab }) => {
-          const ctx = { ...repo, name: b.name, local: b }
-          if (newTab || !bc.checkout.enabled(ctx)) open(links.history(b.hash), newTab)
-          else bc.checkout.run(ctx)
-        },
-      })
-    }
-    for (const remote of refs?.remotes ?? []) {
-      for (const b of remote.branches) {
-        const color = colorOf(b.name)
-        const [dir, name] = splitPath(b.name)
-        list.push({
-          id: `r:${b.name}`,
-          group: 'Branches',
-          text: b.name,
-          color,
-          verb: 'Check out',
-          render: (q) => (
-            <>
-              <Icon name="cloud" style={{ color }} />
-              <span className="mono truncate text-[13px]">
-                <BranchName dir={dir} name={name} full={b.name} query={q} />
-              </span>
-            </>
-          ),
-          trailing: <span className="text-xs text-muted">remote</span>,
-          run: ({ newTab }) => {
-            if (newTab) open(links.history(b.hash), true)
-            else bc.checkout.run({ ...repo, name: b.name })
-          },
-        })
-      }
-    }
-
-    // Commands: those that apply here, from the registry, and a few that
-    // only make sense in the palette.
-    const item = (id: string, icon: IconName, text: string, run: () => void, render?: (q: string) => ReactNode) =>
-      list.push({
-        id: `c:${id}`,
-        group: 'Commands',
-        text,
-        render: (q) => (
-          <>
-            <Icon name={icon} className="text-muted" />
-            <span className="truncate">{render ? render(q) : <Highlight text={text} query={q} />}</span>
-          </>
-        ),
-        run,
-      })
-    const command = <C,>(cmd: Command<C>, ctx: C, render?: (q: string) => ReactNode) => {
-      if (cmd.enabled(ctx)) item(cmd.id, cmd.icon, (cmd.title ?? cmd.label)(ctx), () => cmd.run(ctx), render)
-    }
-
-    command(rc.continue, repo)
-    command(rc.abort, repo)
-    command(rc.fetch, repo)
-    command(rc.pull, repo)
-    command(rc.push, repo)
-    item('checkout-branch', 'branch', 'Checkout branch…', () => setInput('@'))
-    command(rc.createBranch, repo)
-    item('commit', 'edit', 'Commit changes…', () => navigate(links.changes()))
-    command(rc.stageAll, repo)
-    command(rc.unstageAll, repo)
-    command(rc.stash, repo)
-    command(rc.popLatestStash, repo)
-    if (selected) {
-      const short = shortHash(selected.hash)
-      const onto = selected.branch || 'HEAD'
-      command(cc.checkout, selected)
-      command(cc.cherryPick, selected, (q) => (
-        <>
-          <Highlight text="Cherry-pick " query={q} />
-          <span className="mono text-[12.5px]" style={{ color: headColor }}>
-            {short}
-          </span>{' '}
-          <Highlight text={`onto ${onto}…`} query={q} />
-        </>
-      ))
-      command(cc.revert, selected)
-      command(cc.createBranch, selected)
-      command(cc.reset, selected)
-      command(cc.copyHash, selected)
-    }
-    command(rc.pullRebase, repo)
-    command(rc.pullFastForward, repo)
-    command(rc.forcePush, repo)
-    item('history', 'branch', 'Go to history', () => navigate(links.history()))
-    item('changes', 'edit', 'Go to working copy', () => navigate(links.changes()))
-    item('open-repo', 'folder', 'Open repository…', () => openDialog({ type: 'open-repo' }))
-    for (const theme of ['gray', 'dark', 'light'] satisfies Theme[]) {
-      item(`theme-${theme}`, 'theme', `Theme: ${theme[0].toUpperCase()}${theme.slice(1)}`, () => setPrefs({ theme }))
-    }
-
-    // Commits: server-side search once there is a query, otherwise the most
-    // recent ones.
-    const commits = (fromServer && found.data ? found.data : recent) ?? []
-    for (const c of commits) {
-      const color = commitColors.get(c.hash)
-      list.push({
-        id: `k:${c.hash}`,
-        group: 'Commits',
-        text: `${c.subject} ${c.hash} ${c.author}`,
-        color,
-        verb: 'Show',
-        render: (q) => (
-          <>
-            {c.parents.length > 1 ? (
-              <Icon name="merge" style={{ color: color ?? 'var(--muted)' }} />
-            ) : (
-              <span className="dot" style={{ background: color ?? 'var(--muted)' }} />
-            )}
-            <span className={`msg${c.parents.length > 1 ? ' text-muted' : ''}`}>
-              <Highlight text={c.subject} query={q} />
-            </span>
-          </>
-        ),
-        trailing: (
-          <span className="mono flex-none text-xs text-muted">
-            {shortHash(c.hash)} · {relativeDate(c.date)}
-          </span>
-        ),
-        run: ({ newTab }) => open(links.history(c.hash), newTab),
-      })
-    }
-    return list
-  }, [refs, repo, selected, colorOf, headColor, commitColors, recent, links, navigate, fromServer, found.data, openDialog])
+  // One source per group, in the order they are listed.
+  const branches = useBranchItems()
+  const commands = useCommandItems(setInput)
+  const commits = useCommitItems(query, searchText, !mode || mode.group === 'Commits')
+  const { fromServer } = commits
+  const items = useMemo(() => [...branches, ...commands, ...commits.items], [branches, commands, commits.items])
 
   // Filter, rank within each group, and cap groups unless a mode narrows to one.
   const visible = useMemo(() => {
@@ -322,7 +97,7 @@ function PaletteBody({ initial }: { initial: string }) {
 
   function run(item: Item, newTab: boolean) {
     // "Checkout branch…" only switches mode; everything else is done.
-    if (item.id !== 'c:checkout-branch') closePalette()
+    if (item.id !== CHECKOUT_BRANCH) closePalette()
     item.run({ newTab })
   }
 
@@ -377,7 +152,7 @@ function PaletteBody({ initial }: { initial: string }) {
       <div ref={listRef} id="palette-list" role="listbox" className="max-h-[min(56vh,480px)] overflow-y-auto px-2 pt-1 pb-2">
         {visible.length === 0 && (
           <p className="m-0 px-3 py-6 text-center text-[13px] text-muted">
-            {found.isFetching ? 'Searching…' : 'Nothing matches.'}
+            {commits.searching ? 'Searching…' : 'Nothing matches.'}
           </p>
         )}
         {visible.map((item, i) => (
@@ -423,21 +198,6 @@ function PaletteBody({ initial }: { initial: string }) {
           <span className="kbd">esc</span>Close
         </button>
       </div>
-    </>
-  )
-}
-
-/** A branch name with its directory part muted, highlighted as one string. */
-function BranchName({ dir, name, full, query }: { dir: string; name: string; full: string; query: string }) {
-  const i = query ? full.toLowerCase().indexOf(query.toLowerCase()) : -1
-  // A match that straddles the slash is highlighted across the whole name.
-  if (i >= 0 && i < dir.length && i + query.length > dir.length) return <Highlight text={full} query={query} />
-  return (
-    <>
-      <span className="text-muted">
-        <Highlight text={dir} query={query} />
-      </span>
-      {i >= dir.length || i < 0 ? <Highlight text={name} query={query} /> : name}
     </>
   )
 }
