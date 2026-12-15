@@ -70,16 +70,17 @@ func main() {
 		}
 		dir = filepath.Join(cfg, "transom")
 	}
-	registry, err := server.LoadRegistry(filepath.Join(dir, "state.json"))
+	state, err := server.LoadState(filepath.Join(dir, "state.json"))
 	if err != nil {
 		log.Fatalf("reading saved state: %v", err)
 	}
+	registry := server.NewRegistry(state)
 
 	accessToken := ""
 	if !*noAuth {
 		accessToken = *token
 		if accessToken == "" {
-			if accessToken, err = registry.Token(); err != nil {
+			if accessToken, err = state.Token(); err != nil {
 				log.Fatalf("saving the access token: %v", err)
 			}
 		}

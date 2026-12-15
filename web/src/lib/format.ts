@@ -1,3 +1,5 @@
+import type { RepoState } from '../api/types'
+
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
 function startOfDay(d: Date): number {
@@ -69,6 +71,19 @@ export function splitPath(path: string): [dir: string, name: string] {
 /** Last path segment of a branch name: "feature/checkout-v2" → "checkout-v2". */
 export function leafName(branch: string): string {
   return branch.slice(branch.lastIndexOf('/') + 1)
+}
+
+const STATE_LABELS: Record<Exclude<RepoState, ''>, string> = {
+  merge: 'Merge in progress',
+  rebase: 'Rebase in progress',
+  'cherry-pick': 'Cherry-pick in progress',
+  revert: 'Revert in progress',
+  bisect: 'Bisect in progress',
+}
+
+/** "Merge in progress" for an operation git has stopped in the middle of. */
+export function stateLabel(state: Exclude<RepoState, ''>): string {
+  return STATE_LABELS[state] ?? state
 }
 
 export function plural(n: number, one: string, many = one + 's'): string {

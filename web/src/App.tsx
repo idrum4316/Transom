@@ -9,7 +9,7 @@ import { HistoryScreen } from './components/HistoryScreen'
 import { OpenRepoForm } from './components/OpenRepoForm'
 import { StatusBar } from './components/StatusBar'
 import { useMeta } from './queries'
-import { RepoProvider, useRepo } from './repo'
+import { repoUrl, RepoProvider, useRepo } from './repo'
 import { Toaster } from './state/toast'
 
 const LAST_REPO = 'transom.lastRepo'
@@ -33,7 +33,7 @@ function Home() {
   // The repository transom was started in wins, then the one used last.
   const target =
     repos.find((r) => r.id === defaultRepo) ?? repos.find((r) => r.id === last) ?? repos[repos.length - 1]
-  if (target) return <Navigate to={`/r/${encodeURIComponent(target.id)}/history`} replace />
+  if (target) return <Navigate to={repoUrl(target.id)} replace />
 
   return (
     <Centered>

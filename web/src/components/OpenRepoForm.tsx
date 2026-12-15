@@ -2,6 +2,7 @@ import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { api } from '../api/client'
 import { useDirs, useRefreshMeta } from '../queries'
+import { repoUrl } from '../repo'
 import { Icon } from './Icon'
 
 /**
@@ -25,7 +26,7 @@ export function OpenRepoForm({ onOpened }: { onOpened?: () => void }) {
       const info = await api.addRepo(target)
       await refreshMeta()
       onOpened?.()
-      navigate(`/r/${encodeURIComponent(info.id)}/history`)
+      navigate(repoUrl(info.id))
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
     } finally {

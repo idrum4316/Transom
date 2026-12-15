@@ -4,23 +4,15 @@ import { useActions } from '../actions'
 import { api } from '../api/client'
 import type { FileStatus } from '../api/types'
 import { tint } from '../lib/colors'
-import { plural } from '../lib/format'
+import { plural, stateLabel } from '../lib/format'
+import { modKey } from '../lib/platform'
 import { useHeadColor } from '../lanes'
 import { useStatus } from '../queries'
 import { useRepo, useRepoLinks } from '../repo'
-import { modKey } from './Header'
 import { DiffPane, Side } from './DiffView'
 import { FileIcon, FilePath, KindChip } from './FileRow'
 import { Icon, type IconName } from './Icon'
 import { WithContextMenu, type MenuEntry } from './Menu'
-
-const stateText: Record<string, string> = {
-  merge: 'Merge in progress',
-  rebase: 'Rebase in progress',
-  'cherry-pick': 'Cherry-pick in progress',
-  revert: 'Revert in progress',
-  bisect: 'Bisect in progress',
-}
 
 interface Entry {
   file: FileStatus
@@ -241,7 +233,7 @@ export function ChangesScreen() {
 
         {state && (
           <div className="flex flex-none flex-col gap-2.5 border-b border-line px-4 py-3" style={{ background: tint('var(--del)', 9) }}>
-            <p className="m-0 text-[13px] font-semibold">{stateText[state] ?? state}</p>
+            <p className="m-0 text-[13px] font-semibold">{stateLabel(state)}</p>
             <p className="m-0 text-xs leading-relaxed text-muted">
               {conflicts > 0
                 ? `${plural(conflicts, 'file')} with conflicts. Edit them to resolve, stage them, then continue.`
