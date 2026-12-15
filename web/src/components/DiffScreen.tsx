@@ -1,8 +1,9 @@
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router'
 import { tint } from '../lib/colors'
 import { fullDate, initials, shortHash } from '../lib/format'
-import { commitColors, useRepo, useRepoLinks } from '../repo'
-import { useCommit, useCommitBranches } from './CommitDetails'
+import { useColorOf, useCommitColors, useHeadColor } from '../lanes'
+import { useCommit, useCommitBranches } from '../queries'
+import { useRepoLinks } from '../repo'
 import { DiffPane, Side } from './DiffView'
 import { Counts, FileIcon, FilePath, KindChip } from './FileRow'
 
@@ -10,7 +11,9 @@ import { Counts, FileIcon, FilePath, KindChip } from './FileRow'
 export function DiffScreen() {
   const { hash = '' } = useParams()
   const [params] = useSearchParams()
-  const { colorOf, headColor } = useRepo()
+  const colorOf = useColorOf()
+  const headColor = useHeadColor()
+  const commitColors = useCommitColors()
   const links = useRepoLinks()
   const navigate = useNavigate()
   const { data: commit, error } = useCommit(hash)

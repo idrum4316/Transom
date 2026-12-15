@@ -1,15 +1,15 @@
-import { keepPreviousData, useInfiniteQuery } from '@tanstack/react-query'
 import { useVirtualizer } from '@tanstack/react-virtual'
 import { ContextMenu } from 'radix-ui'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useActions } from '../actions'
-import { api } from '../api/client'
 import type { Commit } from '../api/types'
+import { useColorOf, useCommitColors, useHeadColor, useRecordCommitColors } from '../lanes'
 import { sortBranches, tint, type ColorOf } from '../lib/colors'
 import { initials, leafName, plural, relativeDate, shortHash } from '../lib/format'
 import { graphWidth, layoutGraph, ROW_HEIGHT, type GraphCommit } from '../lib/graph'
-import { commitColors, keys, useRepo, useRepoLinks } from '../repo'
+import { useLog, useRefs, useStatus } from '../queries'
+import { useRepo, useRepoLinks } from '../repo'
 import { CommitDetails, WorkingCopySummary } from './CommitDetails'
 import { CommitGraph, type NodeKind } from './CommitGraph'
 import { Icon } from './Icon'
@@ -17,7 +17,6 @@ import { Dropdown, renderEntries, type MenuEntry } from './Menu'
 import { RefChips } from './RefChips'
 import { Sidebar } from './Sidebar'
 
-const PAGE = 400
 const HEADER_HEIGHT = 32
 const MAX_GRAPH_WIDTH = 300
 const LANE_CHIPS = 6
@@ -108,7 +107,10 @@ function WipRow({ files, selected, color, onSelect }: { files: number; selected:
 
 /** Toggles for which local branches the graph follows. */
 function LaneFilter() {
-  const { refs, status, colorOf, hidden, toggleBranch } = useRepo()
+  const { hidden, toggleBranch } = useRepo()
+  const refs = useRefs()
+  const status = useStatus()
+  const colorOf = useColorOf()
   if (!refs || refs.branches.length < 2) return null
 
   // The default and current branches come first; the rest by recent activity.
@@ -162,8 +164,13 @@ function LaneFilter() {
 }
 
 export function HistoryScreen() {
-  const repo = useRepo()
-  const { repoId, status, refs, colorOf, headColor, hidden } = repo
+  const { hidden } = useRepo()
+  const status = useStatus()
+  const refs = useRefs()
+  const colorOf = useColorOf()
+  const headColor = useHeadColor()
+  const commitColors = useCommitColors()
+  const recordCommitColors = useRecordCommitColors()
   const links = useRepoLinks()
   const actions = useActions()
   const navigate = useNavigate()
@@ -180,15 +187,7 @@ export function HistoryScreen() {
       .flatMap((b) => [`refs/heads/${b.name}`, ...(b.upstream && !b.gone ? [`refs/remotes/${b.upstream}`] : [])])
   }, [refs, hidden])
 
-  const log = useInfiniteQuery({
-    queryKey: keys.log(repoId, refFilter, q),
-    queryFn: ({ pageParam, signal }) => api.log(repoId, { limit: PAGE, skip: pageParam, refs: refFilter, q }, signal),
-    initialPageParam: 0,
-    getNextPageParam: (last, pages) =>
-      q || last.length < PAGE ? undefined : pages.reduce((n, p) => n + p.length, 0),
-    staleTime: Infinity,
-    placeholderData: keepPreviousData,
-  })
+  const log = useLog(refFilter, q)
   const commits = useMemo(() => log.data?.pages.flat() ?? [], [log.data])
 
   const fileCount = status?.files.length ?? 0
@@ -232,8 +231,10 @@ export function HistoryScreen() {
   // Other screens show a commit in the colour of the lane it sits on here.
   useEffect(() => {
     if (!layout) return
-    rows.forEach((r, i) => r.kind === 'commit' && commitColors.set(r.commit.hash, layout.nodes[i].color))
-  }, [layout, rows])
+    recordCommitColors(
+      rows.flatMap((r, i) => (r.kind === 'commit' ? [[r.commit.hash, layout.nodes[i].color] as const] : [])),
+    )
+  }, [layout, rows, recordCommitColors])
 
   // With nothing chosen, show HEAD — or the best match while searching.
   const firstRow = rows[0]?.kind === 'commit' ? rows[0].commit.hash : rows[0] ? WIP : ''

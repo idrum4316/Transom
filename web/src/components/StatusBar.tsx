@@ -1,7 +1,9 @@
 import { useEffect, useState } from 'react'
 import { Link } from 'react-router'
 import { plural, relativeDate } from '../lib/format'
-import { useRepo, useRepoLinks } from '../repo'
+import { useHeadColor } from '../lanes'
+import { useRefs, useStatus } from '../queries'
+import { useRepoLinks } from '../repo'
 
 const stateLabel: Record<string, string> = {
   merge: 'Merge in progress',
@@ -21,7 +23,9 @@ function useMinuteTick() {
 }
 
 export function StatusBar() {
-  const { status, refs, headColor } = useRepo()
+  const status = useStatus()
+  const refs = useRefs()
+  const headColor = useHeadColor()
   const links = useRepoLinks()
   useMinuteTick()
 

@@ -1,4 +1,4 @@
-import { useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useQueryClient } from '@tanstack/react-query'
 import {
   createContext,
   useCallback,
@@ -9,44 +9,13 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import { actionRefreshes, type ActionBodies, type ActionName, type Refresh } from './api/actions'
+import type { ActionBodies, ActionName } from './api/actions'
 import { api } from './api/client'
-import type { DiffTarget, Refs, RepoInfo, Status } from './api/types'
-import { branchColors, laneColor, type ColorOf } from './lib/colors'
+import type { RepoInfo } from './api/types'
+import { CommitColors, CommitColorsContext } from './lanes'
+import { refreshAfter, refreshAfterRefsMoved, useStatus } from './queries'
+import { RepoIdContext, useRepoId } from './repoId'
 import { toast } from './state/toast'
-
-/** Query keys. Everything about one repository lives under ['repo', id]. */
-export const keys = {
-  meta: ['meta'] as const,
-  repo: (id: string) => ['repo', id] as const,
-  status: (id: string) => ['repo', id, 'status'] as const,
-  refs: (id: string) => ['repo', id, 'refs'] as const,
-  log: (id: string, refs: string[], q: string) => ['repo', id, 'log', { refs, q }] as const,
-  commit: (id: string, rev: string) => ['repo', id, 'commit', rev] as const,
-  commitBranches: (id: string, rev: string) => ['repo', id, 'commit', rev, 'branches'] as const,
-  palette: (id: string, q: string) => ['repo', id, 'palette', q] as const,
-  /** Diffs of working-copy files live under worktreeDiffs, commit diffs beside them. */
-  diff: (id: string, target: DiffTarget, opts: object) =>
-    ['repo', id, 'diff', 'scope' in target ? 'worktree' : 'commit', target, opts] as const,
-  worktreeDiffs: (id: string) => ['repo', id, 'diff', 'worktree'] as const,
-}
-
-const refreshKeys: Record<Refresh, (id: string) => readonly unknown[]> = {
-  status: keys.status,
-  worktree: keys.worktreeDiffs,
-  refs: keys.refs,
-}
-
-/**
- * Refreshes the data an action may have changed, as its entry in
- * actionRefreshes declares. History and commits are left to the refsHash
- * check in RepoProvider.
- */
-export function refreshAfter(qc: QueryClient, repoId: string, action: ActionName): Promise<void> {
-  return Promise.all(
-    actionRefreshes[action].map((r) => qc.invalidateQueries({ queryKey: refreshKeys[r](repoId) })),
-  ).then(() => undefined)
-}
 
 export type DialogState =
   | { type: 'branch'; startPoint?: string; startLabel?: string }
@@ -75,16 +44,14 @@ export interface RunOptions {
 /** Which actions are running, by name. */
 export type Busy = Partial<Record<ActionName, boolean>>
 
+/**
+ * The open repository's commands and UI state. Server data is not here:
+ * read it with the hooks in queries.ts, and lane colours with lanes.ts.
+ */
 interface RepoContextValue {
   repoId: string
   info?: RepoInfo
   repos: RepoInfo[]
-  status?: Status
-  refs?: Refs
-  /** Lane colour of a branch, shared by the sidebar, graph and ref chips. */
-  colorOf: ColorOf
-  /** Lane colour of the checked-out branch. */
-  headColor: string
   /** Names of actions currently running, for button spinners. */
   busy: Busy
   /** Runs a mutating action, reports the outcome and refreshes the data. */
@@ -108,35 +75,27 @@ export function useRepo(): RepoContextValue {
   return ctx
 }
 
-const STATUS_POLL_MS = 3000
+/**
+ * The status poll doubles as a change detector: when any ref moves (a commit
+ * in a terminal, a fetch elsewhere) history is reloaded.
+ */
+function RefsWatcher() {
+  const qc = useQueryClient()
+  const repoId = useRepoId()
+  const hash = useStatus()?.refsHash
+  const lastRefsHash = useRef<string | undefined>(undefined)
+  useEffect(() => {
+    if (!hash) return
+    if (lastRefsHash.current && lastRefsHash.current !== hash) void refreshAfterRefsMoved(qc, repoId)
+    lastRefsHash.current = hash
+  }, [hash, qc, repoId])
+  return null
+}
 
 export function RepoProvider({ repoId, repos, children }: { repoId: string; repos: RepoInfo[]; children: ReactNode }) {
   const qc = useQueryClient()
-
-  const status = useQuery({
-    queryKey: keys.status(repoId),
-    queryFn: ({ signal }) => api.status(repoId, signal),
-    refetchInterval: STATUS_POLL_MS,
-  }).data
-  const refs = useQuery({
-    queryKey: keys.refs(repoId),
-    queryFn: ({ signal }) => api.refs(repoId, signal),
-    staleTime: Infinity,
-  }).data
-
-  // The status poll doubles as a change detector: when any ref moves (a
-  // commit in a terminal, a fetch elsewhere) history is reloaded.
-  const lastRefsHash = useRef<string | undefined>(undefined)
-  useEffect(() => {
-    const hash = status?.refsHash
-    if (!hash) return
-    if (lastRefsHash.current && lastRefsHash.current !== hash) {
-      for (const part of ['refs', 'log', 'commit', 'palette']) {
-        void qc.invalidateQueries({ queryKey: ['repo', repoId, part] })
-      }
-    }
-    lastRefsHash.current = hash
-  }, [status?.refsHash, qc, repoId])
+  // Commit colours belong to one repository; App keys this provider by it.
+  const [commitColors] = useState(() => new CommitColors())
 
   const [busy, setBusy] = useState<Busy>({})
   const run = useCallback(
@@ -174,25 +133,11 @@ export function RepoProvider({ repoId, repos, children }: { repoId: string; repo
     })
   }, [])
 
-  const colorOf = useMemo<ColorOf>(() => {
-    if (!refs) return () => laneColor(0)
-    return branchColors(
-      refs.branches,
-      refs.defaultBranch,
-      refs.remotes.map((r) => r.name),
-    )
-  }, [refs])
-  const headColor = status?.branch ? colorOf(status.branch) : laneColor(0)
-
   const value = useMemo<RepoContextValue>(
     () => ({
       repoId,
       info: repos.find((r) => r.id === repoId),
       repos,
-      status,
-      refs,
-      colorOf,
-      headColor,
       busy,
       run,
       dialog,
@@ -204,31 +149,24 @@ export function RepoProvider({ repoId, repos, children }: { repoId: string; repo
       hidden,
       toggleBranch,
     }),
-    [
-      repoId,
-      repos,
-      status,
-      refs,
-      colorOf,
-      headColor,
-      busy,
-      run,
-      dialog,
-      closeDialog,
-      palette,
-      openPalette,
-      closePalette,
-      hidden,
-      toggleBranch,
-    ],
+    [repoId, repos, busy, run, dialog, closeDialog, palette, openPalette, closePalette, hidden, toggleBranch],
   )
 
-  return <RepoContext.Provider value={value}>{children}</RepoContext.Provider>
+  return (
+    <RepoIdContext.Provider value={repoId}>
+      <CommitColorsContext.Provider value={commitColors}>
+        <RepoContext.Provider value={value}>
+          <RefsWatcher />
+          {children}
+        </RepoContext.Provider>
+      </CommitColorsContext.Provider>
+    </RepoIdContext.Provider>
+  )
 }
 
 /** URLs of the screens of the current repository. */
 export function useRepoLinks() {
-  const { repoId } = useRepo()
+  const repoId = useRepoId()
   return useMemo(() => {
     const base = `/r/${encodeURIComponent(repoId)}`
     return {
@@ -241,9 +179,3 @@ export function useRepoLinks() {
     }
   }, [repoId])
 }
-
-/**
- * Lane colours of commits as last laid out by the history graph, so other
- * screens can carry a commit's colour with it.
- */
-export const commitColors = new Map<string, string>()

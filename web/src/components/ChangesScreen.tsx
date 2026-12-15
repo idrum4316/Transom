@@ -5,6 +5,8 @@ import { api } from '../api/client'
 import type { FileStatus } from '../api/types'
 import { tint } from '../lib/colors'
 import { plural } from '../lib/format'
+import { useHeadColor } from '../lanes'
+import { useStatus } from '../queries'
 import { useRepo, useRepoLinks } from '../repo'
 import { modKey } from './Header'
 import { DiffPane, Side } from './DiffView'
@@ -68,7 +70,8 @@ function Section({
 
 /** Message box and commit button. */
 function Composer({ stagedCount }: { stagedCount: number }) {
-  const { repoId, status, busy } = useRepo()
+  const { repoId, busy } = useRepo()
+  const status = useStatus()
   const actions = useActions()
   const [message, setMessage] = useState('')
   const [amend, setAmend] = useState(false)
@@ -143,7 +146,9 @@ function Composer({ stagedCount }: { stagedCount: number }) {
 
 /** The working copy: stage, unstage, discard, review and commit. */
 export function ChangesScreen() {
-  const { status, headColor, busy } = useRepo()
+  const { busy } = useRepo()
+  const status = useStatus()
+  const headColor = useHeadColor()
   const links = useRepoLinks()
   const actions = useActions()
   const navigate = useNavigate()

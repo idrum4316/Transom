@@ -1,9 +1,10 @@
-import { useQueryClient } from '@tanstack/react-query'
 import { useEffect, useRef, useState } from 'react'
 import { useMatch, useNavigate, useSearchParams } from 'react-router'
 import { useActions } from '../actions'
 import { api } from '../api/client'
-import { keys, useRepo, useRepoLinks } from '../repo'
+import { useHeadColor } from '../lanes'
+import { useRefreshMeta, useRefs, useStatus } from '../queries'
+import { useRepo, useRepoLinks } from '../repo'
 import { toast } from '../state/toast'
 import { Icon, type IconName } from './Icon'
 import { Dropdown, type MenuEntry } from './Menu'
@@ -106,10 +107,13 @@ function SearchBox() {
 }
 
 export function Header() {
-  const { info, repos, repoId, status, refs, headColor, busy, openDialog, openPalette } = useRepo()
+  const { info, repos, repoId, busy, openDialog, openPalette } = useRepo()
+  const status = useStatus()
+  const refs = useRefs()
+  const headColor = useHeadColor()
   const actions = useActions()
   const navigate = useNavigate()
-  const qc = useQueryClient()
+  const refreshMeta = useRefreshMeta()
 
   const repoEntries = (): MenuEntry[] => [
     { heading: 'Repositories' },
@@ -129,7 +133,7 @@ export function Header() {
       onSelect: async () => {
         try {
           await api.removeRepo(repoId)
-          await qc.invalidateQueries({ queryKey: keys.meta })
+          await refreshMeta()
           navigate('/')
         } catch (err) {
           toast.error('Could not remove repository', err instanceof Error ? err.message : String(err))

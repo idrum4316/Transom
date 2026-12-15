@@ -1,7 +1,5 @@
-import { useQuery } from '@tanstack/react-query'
 import { Component, useEffect, type ReactNode } from 'react'
 import { Link, Navigate, Outlet, Route, Routes, useParams } from 'react-router'
-import { api } from './api/client'
 import { ChangesScreen } from './components/ChangesScreen'
 import { CommandPalette } from './components/CommandPalette'
 import { Dialogs } from './components/Dialogs'
@@ -10,14 +8,11 @@ import { Header } from './components/Header'
 import { HistoryScreen } from './components/HistoryScreen'
 import { OpenRepoForm } from './components/OpenRepoForm'
 import { StatusBar } from './components/StatusBar'
-import { keys, RepoProvider, useRepo } from './repo'
+import { useMeta } from './queries'
+import { RepoProvider, useRepo } from './repo'
 import { Toaster } from './state/toast'
 
 const LAST_REPO = 'transom.lastRepo'
-
-function useMeta() {
-  return useQuery({ queryKey: keys.meta, queryFn: api.meta, staleTime: 60_000 })
-}
 
 function Centered({ children }: { children: ReactNode }) {
   return (
