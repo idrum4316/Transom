@@ -159,15 +159,15 @@ func parseDecorations(s string) (refs []Ref, head bool) {
 		}
 		switch {
 		case strings.HasPrefix(item, "tag: refs/tags/"):
-			refs = append(refs, Ref{Name: strings.TrimPrefix(item, "tag: refs/tags/"), Type: "tag"})
+			refs = append(refs, Ref{Name: strings.TrimPrefix(item, "tag: refs/tags/"), Type: RefTag})
 		case strings.HasPrefix(item, "refs/heads/"):
-			refs = append(refs, Ref{Name: strings.TrimPrefix(item, "refs/heads/"), Type: "head", Current: current})
+			refs = append(refs, Ref{Name: strings.TrimPrefix(item, "refs/heads/"), Type: RefHead, Current: current})
 		case strings.HasPrefix(item, "refs/remotes/"):
 			name := strings.TrimPrefix(item, "refs/remotes/")
 			if strings.HasSuffix(name, "/HEAD") {
 				continue
 			}
-			refs = append(refs, Ref{Name: name, Type: "remote"})
+			refs = append(refs, Ref{Name: name, Type: RefRemote})
 		}
 	}
 	return refs, head

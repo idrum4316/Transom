@@ -478,6 +478,21 @@ func TestBranchesAndCheckout(t *testing.T) {
 	if _, err := r.DeleteBranch(ctx, "follows-old", false); !errors.As(err, &ge) || ge.Code != CodeBranchNotMerged {
 		t.Errorf("deleting a branch ahead of its upstream: err = %v (%+v), want *Error with %s", err, ge, CodeBranchNotMerged)
 	}
+	// A checked-out branch can't be deleted at all, so being ahead of its
+	// upstream must not earn the code: here or in another worktree.
+	r.git("branch", "--set-upstream-to=old", "main")
+	ge = nil
+	if _, err := r.DeleteBranch(ctx, "main", false); !errors.As(err, &ge) || ge.Code != "" {
+		t.Errorf("deleting the current branch ahead of its upstream: err = %v (%+v), want *Error without a code", err, ge)
+	}
+	r.git("branch", "--unset-upstream", "main")
+	wt := filepath.Join(t.TempDir(), "wt")
+	r.git("worktree", "add", "-q", wt, "follows-old")
+	ge = nil
+	if _, err := r.DeleteBranch(ctx, "follows-old", false); !errors.As(err, &ge) || ge.Code != "" {
+		t.Errorf("deleting a branch checked out in another worktree: err = %v (%+v), want *Error without a code", err, ge)
+	}
+	r.git("worktree", "remove", "--force", wt)
 	for _, b := range []string{"follows-old", "old"} {
 		if _, err := r.DeleteBranch(ctx, b, true); err != nil {
 			t.Fatal(err)

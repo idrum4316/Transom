@@ -159,10 +159,18 @@ func (r *Repo) DeleteBranch(ctx context.Context, name string, force bool) (strin
 	}
 	out, err := r.write(ctx, nil, "branch", flag, "--", name)
 	var ge *Error
-	if !force && errors.As(err, &ge) && r.unmerged(ctx, name) {
+	if !force && errors.As(err, &ge) && !r.checkedOut(ctx, name) && r.unmerged(ctx, name) {
 		ge.Code = CodeBranchNotMerged
 	}
 	return out, err
+}
+
+// checkedOut reports whether branch is the HEAD of any worktree, which
+// `git branch` refuses to delete even with force. It errs towards true, so
+// that a failure to ask never earns a refusal the branch-not-merged code.
+func (r *Repo) checkedOut(ctx context.Context, branch string) bool {
+	out, err := r.read(ctx, "for-each-ref", "--format=%(worktreepath)", "refs/heads/"+branch)
+	return err != nil || strings.TrimSpace(string(out)) != ""
 }
 
 // unmerged reports whether branch has commits that `git branch -d` would
@@ -383,14 +391,14 @@ func (r *Repo) Resolve(ctx context.Context, action string) (string, error) {
 		return "", invalidf("bad action %q", action)
 	}
 	switch state := r.state(); state {
-	case "merge":
+	case StateMerge:
 		if action == "continue" {
 			return r.write(ctx, nil, "commit", "--no-edit")
 		}
 		return r.write(ctx, nil, "merge", "--abort")
-	case "rebase", "cherry-pick", "revert":
+	case StateRebase, StateCherryPick, StateRevert:
 		return r.write(ctx, nil, state, "--"+action)
-	case "bisect":
+	case StateBisect:
 		if action == "abort" {
 			return r.write(ctx, nil, "bisect", "reset")
 		}

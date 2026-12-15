@@ -121,7 +121,7 @@ func parseRawNumstat(out []byte) []FileChange {
 				fc.OldPath, fc.Path = fc.Path, toks[i]
 			}
 			if fc.Status == "" {
-				fc.Status = "modified"
+				fc.Status = KindModified
 			}
 			index[fc.Path] = len(files)
 			files = append(files, fc)

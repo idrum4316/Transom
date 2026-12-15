@@ -75,33 +75,33 @@ func (r *Repo) state() string {
 	}
 	switch {
 	case exists("rebase-merge"), exists("rebase-apply"):
-		return "rebase"
+		return StateRebase
 	case exists("MERGE_HEAD"):
-		return "merge"
+		return StateMerge
 	case exists("CHERRY_PICK_HEAD"):
-		return "cherry-pick"
+		return StateCherryPick
 	case exists("REVERT_HEAD"):
-		return "revert"
+		return StateRevert
 	case exists("BISECT_LOG"):
-		return "bisect"
+		return StateBisect
 	}
-	return ""
+	return StateNone
 }
 
 func changeKind(c byte) string {
 	switch c {
 	case 'M':
-		return "modified"
+		return KindModified
 	case 'T':
-		return "typechange"
+		return KindTypeChange
 	case 'A':
-		return "added"
+		return KindAdded
 	case 'D':
-		return "deleted"
+		return KindDeleted
 	case 'R':
-		return "renamed"
+		return KindRenamed
 	case 'C':
-		return "copied"
+		return KindCopied
 	}
 	return ""
 }
@@ -166,9 +166,9 @@ func parseStatus(out []byte) *Status {
 			if len(p) < 11 {
 				continue
 			}
-			f = FileStatus{Path: p[10], Unstaged: "modified", Conflict: true}
+			f = FileStatus{Path: p[10], Unstaged: KindModified, Conflict: true}
 		case '?':
-			f = FileStatus{Path: tok[2:], Unstaged: "untracked"}
+			f = FileStatus{Path: tok[2:], Unstaged: KindUntracked}
 		default:
 			continue
 		}

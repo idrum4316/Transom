@@ -27,16 +27,11 @@ func typeScript(t *testing.T) []byte {
 Regenerate with "make types" after changing them.`,
 		Docs: docs,
 	}
-	g.Enum("ChangeKind", "How a file changed.",
-		"modified", "added", "deleted", "renamed", "copied", "typechange", "untracked")
-	g.Enum("RepoState", "An operation in progress; empty when there is none.",
-		"", "merge", "rebase", "cherry-pick", "revert", "bisect")
-	g.Enum("RefType", "A local branch (head), remote-tracking branch or tag.",
-		"head", "remote", "tag")
-	g.Enum("DiffLineKind", "Context, added or deleted.",
-		"ctx", "add", "del")
-	g.Enum("ErrorCode", "Failures the client may handle specially; see ErrorResponse.code.",
-		git.CodePushRejected, git.CodeBranchNotMerged)
+	g.Enum("ChangeKind", "How a file changed.", git.ChangeKinds...)
+	g.Enum("RepoState", "An operation in progress; empty when there is none.", git.RepoStates...)
+	g.Enum("RefType", "A local branch (head), remote-tracking branch or tag.", git.RefTypes...)
+	g.Enum("DiffLineKind", "Context, added or deleted.", git.DiffLineKinds...)
+	g.Enum("ErrorCode", "Failures the client may handle specially; see ErrorResponse.code.", git.ErrorCodes...)
 
 	// One per response, in the order of the routes in New.
 	g.Type(Meta{})
