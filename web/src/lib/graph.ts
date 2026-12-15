@@ -123,8 +123,9 @@ export function layoutGraph(commits: GraphCommit[], opts: LayoutOptions): GraphL
       for (const s of lane.sources) {
         edges.push({ r1: s.row, c1: s.col, r2: row, c2: col, via: i, color, dashed: s.dashed })
       }
-      // A line that arrives from another column ends by curving in here.
-      if (lane.line !== line && lines[lane.line].start >= 0) lines[lane.line].end = row
+      // A line that arrives from another column curves in here, but the
+      // commit it lands on belongs to the parent's line, so its own extent
+      // stays at its last commit.
       lanes[i] = null
     }
 

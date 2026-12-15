@@ -1,6 +1,9 @@
 import { memo } from 'react'
 import { colX, edgePath, ROW_HEIGHT, rowY, type GraphLayout } from '../lib/graph'
 
+/** How far a branch's band reaches past its first and last commit. */
+const BAND_PAD = 14
+
 export type NodeKind = 'commit' | 'merge' | 'head' | 'wip'
 
 interface Props {
@@ -38,8 +41,8 @@ export const CommitGraph = memo(function CommitGraph({ layout, kinds, first, las
     >
       {layout.lines.map((l, i) => {
         if (l.end < from || l.start > to) return null
-        const y = rowY(l.start) - 14
-        const bottom = l.open ? height + 10 : rowY(l.end) + 6
+        const y = rowY(l.start) - BAND_PAD
+        const bottom = l.open ? height + 10 : rowY(l.end) + BAND_PAD
         return (
           <rect
             key={`t${i}`}

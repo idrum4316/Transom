@@ -62,7 +62,12 @@ describe('layoutGraph', () => {
 
   it('reports the rows each line covers', () => {
     const amber = g.lines.find((l) => l.color === 'amber')
-    expect(amber).toMatchObject({ col: 3, start: 7, end: 11, open: false })
+    expect(amber).toMatchObject({ col: 3, start: 7, end: 7, open: false })
+    // Ends at its oldest commit, not at the fork point it curves into.
+    const teal = g.lines.find((l) => l.color === 'teal')
+    expect(teal).toMatchObject({ col: 2, start: 2, end: 9, open: false })
+    const checkout = g.lines.find((l) => l.color === 'lane1')
+    expect(checkout).toMatchObject({ col: 1, start: 0, end: 8, open: false })
     const trunkLine = g.lines.find((l) => l.color === 'blue')
     expect(trunkLine).toMatchObject({ col: 0, start: 6, end: 13, open: false })
   })
