@@ -6,6 +6,7 @@ import { useHeadColor } from '../lanes'
 import { paletteKey } from '../lib/platform'
 import { useRefreshMeta, useRefs, useStatus } from '../queries'
 import { repoUrl, useRepo, useRepoLinks } from '../repo'
+import { toggleTheme, usePrefs } from '../state/prefs'
 import { toast } from '../state/toast'
 import { Icon, type IconName } from './Icon'
 import { Dropdown, type MenuEntry } from './Menu'
@@ -99,6 +100,16 @@ function SearchBox() {
         {paletteKey}
       </button>
     </div>
+  )
+}
+
+function ThemeToggle() {
+  const light = usePrefs().theme === 'light'
+  const label = light ? 'Switch to dark mode' : 'Switch to light mode'
+  return (
+    <button className="tb w-[38px] justify-center px-0" aria-label={label} title={label} onClick={toggleTheme}>
+      <Icon name={light ? 'moon' : 'sun'} />
+    </button>
   )
 }
 
@@ -209,6 +220,7 @@ export function Header() {
 
       <div className="flex-[1_1_20px]" />
       <SearchBox />
+      <ThemeToggle />
     </header>
   )
 }
