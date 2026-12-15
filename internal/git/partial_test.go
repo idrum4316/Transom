@@ -379,6 +379,32 @@ func TestDiscardLines(t *testing.T) {
 		t.Error("discarding every line of an untracked file left it in place")
 	}
 
+	// A file added with git add -N is new in the diff too, but has an index
+	// entry: discarding some lines keeps it, and discarding the rest deletes
+	// the file and the entry both.
+	r.write("intent.txt", "one\ntwo\nthree\n")
+	r.git("add", "-N", "intent.txt")
+	d = r.diffOf("unstaged", "intent.txt")
+	if err := r.DiscardLines(ctx, "intent.txt", d.Version, pick(d, "two")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.file("intent.txt"); got != "one\nthree\n" {
+		t.Errorf("partly discarded intent-to-add file = %q", got)
+	}
+	if got := r.git("status", "--porcelain", "--", "intent.txt"); got != "A intent.txt" {
+		t.Errorf("after a partial discard, status = %q, want it still intent-to-add", got)
+	}
+	d = r.diffOf("unstaged", "intent.txt")
+	if err := r.DiscardLines(ctx, "intent.txt", d.Version, pick(d, "one", "three")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := r.file("intent.txt"); ok {
+		t.Error("discarding every line of an intent-to-add file left it in place")
+	}
+	if got := r.git("status", "--porcelain", "--", "intent.txt"); got != "" {
+		t.Errorf("after discarding every line of an intent-to-add file, status = %q", got)
+	}
+
 	// A file deleted from the work tree comes back with the lines whose
 	// deletion is discarded, in its own mode.
 	r.write("gone.sh", "a\nb\nc\n")

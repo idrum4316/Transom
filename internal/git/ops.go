@@ -44,27 +44,29 @@ func (r *Repo) UnstageAll(ctx context.Context) error {
 }
 
 // Discard throws away work tree changes: tracked files go back to what the
-// index holds, untracked files are deleted.
+// index holds, new files are deleted. A file added with `git add -N` counts
+// as new: its index entry holds no content to go back to, and goes with it.
 func (r *Repo) Discard(ctx context.Context, paths []string) error {
 	if err := checkPaths(paths); err != nil {
 		return err
 	}
-	out, err := r.readOpts(ctx, cmdOpts{literal: true},
-		append([]string{"ls-files", "-z", "--others", "--exclude-standard", "--"}, paths...)...)
+	untracked, err := r.pathSet(ctx, append([]string{"ls-files", "-z", "--others", "--exclude-standard", "--"}, paths...))
 	if err != nil {
 		return err
 	}
-	untracked := map[string]bool{}
-	for _, p := range strings.Split(string(out), "\x00") {
-		if p != "" {
-			untracked[p] = true
-		}
+	// The work tree diff shows a file added with git add -N as new.
+	intentToAdd, err := r.pathSet(ctx, append([]string{"diff-files", "-z", "--name-only", "--diff-filter=A", "--"}, paths...))
+	if err != nil {
+		return err
 	}
-	var tracked, remove []string
+	var tracked, remove, unadd []string
 	for _, p := range paths {
-		if untracked[p] {
+		switch {
+		case untracked[p]:
 			remove = append(remove, p)
-		} else {
+		case intentToAdd[p]:
+			unadd = append(unadd, p)
+		default:
 			tracked = append(tracked, p)
 		}
 	}
@@ -78,7 +80,28 @@ func (r *Repo) Discard(ctx context.Context, paths []string) error {
 			return err
 		}
 	}
+	if len(unadd) > 0 {
+		if err := r.writePaths(ctx, append([]string{"rm", "-f", "-q", "--"}, unadd...)...); err != nil {
+			return err
+		}
+	}
 	return nil
+}
+
+// pathSet runs a git command that lists paths split by NULs, and returns
+// them as a set.
+func (r *Repo) pathSet(ctx context.Context, args []string) (map[string]bool, error) {
+	out, err := r.readOpts(ctx, cmdOpts{literal: true}, args...)
+	if err != nil {
+		return nil, err
+	}
+	set := map[string]bool{}
+	for _, p := range strings.Split(string(out), "\x00") {
+		if p != "" {
+			set[p] = true
+		}
+	}
+	return set, nil
 }
 
 // CreateCommit commits the index with the given message.

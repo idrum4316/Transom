@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
+	"os"
 	"slices"
 	"strings"
 )
@@ -43,8 +45,9 @@ func (r *Repo) UnstageLines(ctx context.Context, path, oldPath, version string, 
 
 // DiscardLines throws away the changes sel picks out of path's unstaged
 // diff: those lines of the work tree go back to what the index holds, and
-// the index is left as it is. Discarding every line of an untracked file
-// deletes it. version is as for StageLines.
+// the index is left as it is. Discarding every line of a new file, untracked
+// or added with `git add -N`, deletes it, and with it the empty index entry
+// git add -N made. version is as for StageLines.
 func (r *Repo) DiscardLines(ctx context.Context, path, version string, sel Lines) error {
 	return r.applyLines(ctx, DiffRequest{Scope: "unstaged", Path: path}, version, sel, discardLines)
 }
@@ -107,8 +110,19 @@ func (r *Repo) applyLines(ctx context.Context, req DiffRequest, version string, 
 	if reverse {
 		args = append(args, "--reverse")
 	}
-	_, err = r.writeOpts(ctx, cmdOpts{stdin: strings.NewReader(patch)}, args...)
-	return err
+	if _, err := r.writeOpts(ctx, cmdOpts{stdin: strings.NewReader(patch)}, args...); err != nil {
+		return err
+	}
+	// A file added with `git add -N` is in the index with no content, so its
+	// unstaged diff shows it new. Once every line is discarded and the file
+	// is gone, its entry goes too: left behind, it would show the file as a
+	// tracked one that was deleted.
+	if op == discardLines && d.status == KindAdded && !c.untracked {
+		if _, err := os.Lstat(c.newFile); errors.Is(err, fs.ErrNotExist) {
+			return r.writePaths(ctx, "rm", "--cached", "--quiet", "--", req.Path)
+		}
+	}
+	return nil
 }
 
 // partialPatch writes a patch for path that makes only the changes of d

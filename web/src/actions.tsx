@@ -210,20 +210,23 @@ export function useActions() {
 
       discard: (files: FileStatus[]) => {
         const paths = files.map((f) => f.path)
-        const untracked = files.filter((f) => f.unstaged === 'untracked').length
-        const tracked = files.length - untracked
+        // Untracked files, and files added with git add -N (whose unstaged
+        // change is "added"), have no staged version to go back to: they are deleted.
+        const fresh = files.filter((f) => f.unstaged === 'untracked' || f.unstaged === 'added').length
+        const tracked = files.length - fresh
+        const word = files.some((f) => f.unstaged === 'added') ? 'new' : 'untracked'
         let body: ReactNode
         if (files.length === 1) {
           body = (
             <>
               <Code>{paths[0]}</Code>{' '}
-              {untracked ? 'is untracked and will be deleted.' : 'goes back to its last staged version.'}
+              {fresh ? `is ${word} and will be deleted.` : 'goes back to its last staged version.'}
             </>
           )
         } else {
           const parts = [
             tracked > 0 && `${plural(tracked, 'file goes', 'files go')} back to the last staged version`,
-            untracked > 0 && `${plural(untracked, 'untracked file is', 'untracked files are')} deleted`,
+            fresh > 0 && `${plural(fresh, `${word} file is`, `${word} files are`)} deleted`,
           ].filter(Boolean)
           body = `${parts.join(', and ')}.`
         }
@@ -231,7 +234,7 @@ export function useActions() {
           type: 'confirm',
           title: files.length === 1 ? 'Discard changes to this file?' : `Discard changes to ${files.length} files?`,
           body: <>{body} This cannot be undone.</>,
-          confirm: untracked === files.length ? 'Delete' : 'Discard',
+          confirm: fresh === files.length ? 'Delete' : 'Discard',
           danger: true,
           action: () => run('discard', { paths }, { fail: 'Could not discard changes' }),
         })

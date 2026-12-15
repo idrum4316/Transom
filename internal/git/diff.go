@@ -85,6 +85,9 @@ type diffCommand struct {
 	// conflicted is set for an unmerged path, whose unstaged diff is taken
 	// against HEAD.
 	conflicted bool
+	// untracked is set for a path not in the index, whose unstaged diff is
+	// taken against nothing.
+	untracked bool
 }
 
 func (r *Repo) diffCommand(ctx context.Context, req DiffRequest) (*diffCommand, error) {
@@ -151,6 +154,7 @@ func (r *Repo) diffCommand(ctx context.Context, req DiffRequest) (*diffCommand, 
 			c.args = append(c.args, "HEAD")
 			c.conflicted = true
 		case !staged:
+			c.untracked = true
 			c.args = append(c.args, "--no-index")
 			paths = []string{"--", os.DevNull, req.Path}
 			c.opts.okExit = []int{1}

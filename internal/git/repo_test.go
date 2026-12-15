@@ -177,6 +177,33 @@ func TestStatusAndStaging(t *testing.T) {
 	}
 }
 
+// A file added with git add -N has no staged content to go back to:
+// discarding it deletes it and its index entry, as for an untracked file. A
+// file staged empty does have some, and goes back to it.
+func TestDiscardIntentToAdd(t *testing.T) {
+	r := newTestRepo(t)
+	r.write("base.txt", "x\n")
+	r.commit("base")
+	r.write("intent.txt", "one\n")
+	r.git("add", "-N", "intent.txt")
+	r.write("empty.txt", "")
+	r.git("add", "empty.txt")
+	r.write("empty.txt", "filled\n")
+
+	if err := r.Discard(ctx, []string{"intent.txt", "empty.txt"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := r.file("intent.txt"); ok {
+		t.Error("the intent-to-add file is still there")
+	}
+	if got, ok := r.file("empty.txt"); !ok || got != "" {
+		t.Errorf("empty.txt = %q (present %v), want it back to empty", got, ok)
+	}
+	if got := r.git("status", "--porcelain"); got != "A  empty.txt" {
+		t.Errorf("after discard: %q", got)
+	}
+}
+
 func TestStatusNoticesRefChanges(t *testing.T) {
 	r := newTestRepo(t)
 	r.write("a.txt", "one\n")
