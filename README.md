@@ -88,8 +88,10 @@ In both modes, writes are accepted only from transom's own pages.
 - **Diffs** — side by side or unified, with whitespace changes hidden on
   request and the rest of the file one click away.
 - **Working copy** — stage, unstage and discard files, review each change,
-  commit or amend. Merges, rebases and cherry-picks that stop on conflicts can
-  be continued or aborted.
+  commit or amend. Stage or unstage a single hunk with the button in its
+  header, or single lines: click their line numbers (shift-click or drag for
+  a range), then use the hunk's button. Merges, rebases and cherry-picks that
+  stop on conflicts can be continued or aborted.
 - **Branches, tags, stashes, remotes** — in the sidebar; right-click for
   actions, double-click a branch to check it out.
 - **Command palette** — `Ctrl K` / `⌘K`. Type to find branches, commands and
@@ -99,7 +101,7 @@ In both modes, writes are accepted only from transom's own pages.
 The view keeps itself current, so commits and edits made in a terminal show
 up within a couple of seconds without reloading.
 
-Not there yet: staging individual hunks or lines, syntax highlighting,
+Not there yet: discarding single hunks or lines, syntax highlighting,
 interactive rebase, submodule management, and pull requests (the mockups show
 a tab for them; that needs a forge integration and is left out).
 

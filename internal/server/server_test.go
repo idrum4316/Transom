@@ -366,6 +366,66 @@ func TestErrorCode(t *testing.T) {
 	}
 }
 
+func TestStageLinesAPI(t *testing.T) {
+	f := newFixture(t, "")
+	base := "/api/repos/" + f.id
+	index := func() string {
+		t.Helper()
+		cmd := exec.Command("git", "cat-file", "blob", ":a.txt")
+		cmd.Dir = f.repo
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	version := func(scope string) string {
+		t.Helper()
+		code, body, _ := f.do("GET", base+"/diff?scope="+scope+"&path=a.txt", "")
+		var d struct{ Version string }
+		if code != http.StatusOK || json.Unmarshal([]byte(body), &d) != nil || d.Version == "" {
+			t.Fatalf("diff: %d %s", code, body)
+		}
+		return d.Version
+	}
+	if err := os.WriteFile(filepath.Join(f.repo, "a.txt"), []byte("zero\none\ntwo\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	v := version("unstaged")
+	if code, body, _ := f.do("POST", base+"/stage-lines", `{"path":"a.txt","version":"`+v+`","new":[3]}`); code != http.StatusOK {
+		t.Fatalf("stage-lines: %d %s", code, body)
+	}
+	if got := index(); got != "one\ntwo\n" {
+		t.Errorf("index after stage-lines = %q", got)
+	}
+	// The diff those numbers came from is gone now.
+	if code, body, _ := f.do("POST", base+"/stage-lines", `{"path":"a.txt","version":"`+v+`","new":[1]}`); code != http.StatusConflict || !strings.Contains(body, "changed") {
+		t.Errorf("stale stage-lines: %d %s, want 409", code, body)
+	}
+
+	v = version("staged")
+	if code, body, _ := f.do("POST", base+"/unstage-lines", `{"path":"a.txt","oldPath":"","version":"`+v+`","new":[2]}`); code != http.StatusOK {
+		t.Fatalf("unstage-lines: %d %s", code, body)
+	}
+	if got := index(); got != "one\n" {
+		t.Errorf("index after unstage-lines = %q", got)
+	}
+
+	for _, c := range []struct{ action, body string }{
+		{"stage-lines", `{"version":"x","new":[1]}`},
+		{"stage-lines", `{"path":"a.txt","new":[1]}`},
+		{"stage-lines", `{"path":"a.txt","version":"x"}`},
+		{"stage-lines", `{"path":"a.txt","version":"x","new":["1"]}`},
+		{"stage-lines", `{"path":"a.txt","version":"x","new":[1],"oldPath":"b.txt"}`},
+		{"unstage-lines", `{"path":"a.txt","version":"x","new":[1],"all":true}`},
+	} {
+		if code, body, _ := f.do("POST", base+"/"+c.action, c.body); code != http.StatusBadRequest {
+			t.Errorf("%s %s: %d %s, want 400", c.action, c.body, code, body)
+		}
+	}
+}
+
 func TestStashDropNeedsIndex(t *testing.T) {
 	f := newFixture(t, "")
 	base := "/api/repos/" + f.id

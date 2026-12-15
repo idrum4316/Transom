@@ -314,14 +314,29 @@ export function ChangesScreen() {
             current.staged ? (
               <button className="tb" onClick={() => actions.unstage([current.file.path])}>
                 <Icon name="minus" />
-                Unstage
+                Unstage file
               </button>
             ) : (
               <button className="tb" onClick={() => actions.stage([current.file.path])}>
                 <Icon name="plus" />
-                Stage
+                Stage file
               </button>
             )
+          }
+          staging={
+            // A conflicted file's diff is against HEAD, with the markers in it: it is staged whole.
+            current.file.conflict
+              ? undefined
+              : {
+                  verb: current.staged ? 'Unstage' : 'Stage',
+                  busy: !!(busy.stage || busy.unstage),
+                  apply: (diff, lines) => {
+                    const body = { path: diff.path, version: diff.version ?? '', ...lines }
+                    return current.staged
+                      ? actions.unstageLines({ ...body, oldPath: diff.oldPath })
+                      : actions.stageLines(body)
+                  },
+                }
           }
         />
       ) : (

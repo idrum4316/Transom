@@ -535,6 +535,53 @@ html[data-theme='light'] {
   .g button.hunk:hover {
     color: var(--text);
   }
+
+  /* Staging hunks and lines of a working-copy diff: a button in each hunk
+     header, and changed lines picked out by their numbers. */
+  .g .hunk-head {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+  }
+  .hb {
+    height: 19px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--panel);
+    color: var(--text);
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    font-weight: 500;
+    line-height: 17px;
+    white-space: nowrap;
+  }
+  .hb:hover:not(:disabled) {
+    background: var(--hover);
+  }
+  .g .pick {
+    cursor: pointer;
+  }
+  .g .add-n.pick:hover {
+    background: color-mix(in srgb, var(--add) 38%, transparent);
+  }
+  .g .del-n.pick:hover {
+    background: color-mix(in srgb, var(--del) 38%, transparent);
+  }
+  .g .add-n.pick.sel {
+    background: var(--add);
+    color: var(--onl);
+  }
+  .g .del-n.pick.sel {
+    background: var(--del);
+    color: var(--onl);
+  }
+  .g .add-c.sel {
+    background: color-mix(in srgb, var(--add) 24%, transparent);
+  }
+  .g .del-c.sel {
+    background: color-mix(in srgb, var(--del) 24%, transparent);
+  }
   .seg {
     height: 32px;
     padding: 0 12px;
