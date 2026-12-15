@@ -57,7 +57,7 @@ export function isJobAction(action: ActionName): action is JobAction {
  * - `worktree`: diffs of working-copy files (only the open one refetches);
  * - `refs`: branches, tags, remotes and stashes.
  *
- * History, commits and refs are also reloaded whenever the status poll's
+ * History, commits and refs are also reloaded whenever status's
  * refsHash changes, which it does when any ref or HEAD moves. So an action
  * that moves a ref need not list them; list only what refsHash can't see.
  */

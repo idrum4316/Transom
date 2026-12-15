@@ -69,6 +69,14 @@ type Job struct {
 	Error *ErrorResponse `json:"error,omitempty"`
 }
 
+// Change is one event of GET /api/repos/{repo}/events. Its hashes are those
+// of the repository's Status at the time: a client whose Status carries
+// different ones should load it again.
+type Change struct {
+	RefsHash     string `json:"refsHash"`
+	WorktreeHash string `json:"worktreeHash"`
+}
+
 // OK answers a request that has nothing else to say.
 type OK struct {
 	OK bool `json:"ok"`

@@ -86,6 +86,9 @@ export const api = {
   status: (repo: string, signal?: AbortSignal) => request<Status>(repoPath(repo, '/status'), { signal }),
   refs: (repo: string, signal?: AbortSignal) => request<Refs>(repoPath(repo, '/refs'), { signal }),
 
+  /** URL of the repository's change feed, a stream of Change events; see feed.ts. */
+  eventsUrl: (repo: string) => '/api' + repoPath(repo, '/events'),
+
   log: (repo: string, p: LogParams, signal?: AbortSignal) => {
     const q = new URLSearchParams({ limit: String(p.limit), skip: String(p.skip ?? 0) })
     for (const ref of p.refs ?? []) q.append('ref', ref)

@@ -10,9 +10,11 @@ import {
   useQueryClient,
   type QueryClient,
 } from '@tanstack/react-query'
-import { useCallback } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { actionRefreshes, type ActionName, type Refresh } from './api/actions'
 import { api, type DiffTarget } from './api/client'
+import type { Change, Status } from './api/types'
+import { followChanges, staleAfter, useFeedLive } from './feed'
 import { useRepoId } from './repoId'
 
 /** Query keys. Everything about one repository lives under ['repo', id]. */
@@ -46,7 +48,7 @@ const refreshKeys: Record<Refresh, (id: string) => readonly unknown[]> = {
 /**
  * Refreshes the data an action may have changed, as its entry in
  * actionRefreshes declares. History and commits are left to
- * refreshAfterRefsMoved, which the status poll triggers.
+ * refreshAfterRefsMoved, which a new refsHash in status triggers.
  */
 export function refreshAfter(qc: QueryClient, repoId: string, action: ActionName): Promise<void> {
   return Promise.all(
@@ -63,7 +65,33 @@ export function refreshAfterRefsMoved(qc: QueryClient, repoId: string): Promise<
   ).then(() => undefined)
 }
 
+/**
+ * Follows the repository's change feed, reloading status and working-copy
+ * diffs when it reports they changed. Returns whether the feed is connected;
+ * while it is not, those queries poll instead.
+ */
+export function useChangeFeed(repoId: string): boolean {
+  const qc = useQueryClient()
+  const [live, setLive] = useState(false)
+  useEffect(() => {
+    let prev: Change | undefined
+    return followChanges(
+      repoId,
+      (change) => {
+        const stale = staleAfter(change, qc.getQueryData<Status>(keys.status(repoId)), prev)
+        prev = change
+        if (stale.status) void qc.invalidateQueries({ queryKey: keys.status(repoId) })
+        if (stale.worktree) void qc.invalidateQueries({ queryKey: keys.worktreeDiffs(repoId) })
+      },
+      setLive,
+    )
+  }, [qc, repoId])
+  return live
+}
+
+/** Polling intervals for when the change feed is not connected. */
 const STATUS_POLL_MS = 3000
+const DIFF_POLL_MS = 4000
 /** Commits per page of the history graph. */
 const LOG_PAGE = 400
 /** Commits the palette offers before anything is typed. */
@@ -93,13 +121,17 @@ export function useDirs(path: string, enabled: boolean) {
   }).data
 }
 
-/** Working copy status, polled; its refsHash tells when refs move. */
+/**
+ * Working copy status, kept current by the change feed (or polled without
+ * it); its refsHash tells when refs move.
+ */
 export function useStatus() {
   const repoId = useRepoId()
+  const live = useFeedLive()
   return useQuery({
     queryKey: keys.status(repoId),
     queryFn: ({ signal }) => api.status(repoId, signal),
-    refetchInterval: STATUS_POLL_MS,
+    refetchInterval: live ? false : STATUS_POLL_MS,
   }).data
 }
 
@@ -181,14 +213,18 @@ export interface DiffOptions {
   full?: boolean
 }
 
-/** A file's diff. Live diffs, of working-copy files, are polled since they change under us. */
+/**
+ * A file's diff. Live diffs, of working-copy files, change under us: the
+ * change feed reloads them, or they are polled while it is not connected.
+ */
 export function useDiff(target: DiffTarget, opts: DiffOptions, live: boolean) {
   const repoId = useRepoId()
+  const feedLive = useFeedLive()
   return useQuery({
     queryKey: keys.diff(repoId, target, opts),
     queryFn: ({ signal }) => api.diff(repoId, target, opts, signal),
     placeholderData: keepPreviousData,
-    refetchInterval: live ? 4000 : false,
+    refetchInterval: live && !feedLive ? DIFF_POLL_MS : false,
     staleTime: live ? 0 : Infinity,
   })
 }

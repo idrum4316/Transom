@@ -14,7 +14,8 @@ import { api } from './api/client'
 import { followJob, jobError } from './api/jobs'
 import type { ActionResult, Job, RepoInfo } from './api/types'
 import { CommitColors, CommitColorsContext } from './lanes'
-import { refreshAfter, refreshAfterRefsMoved, useStatus } from './queries'
+import { FeedLiveContext } from './feed'
+import { refreshAfter, refreshAfterRefsMoved, useChangeFeed, useStatus } from './queries'
 import { RepoIdContext, useRepoId } from './repoId'
 import { toast } from './state/toast'
 
@@ -85,8 +86,8 @@ export function useRepo(): RepoContextValue {
 }
 
 /**
- * The status poll doubles as a change detector: when any ref moves (a commit
- * in a terminal, a fetch elsewhere) history is reloaded.
+ * Status doubles as a change detector: when any ref moves (a commit in a
+ * terminal, a fetch elsewhere) history is reloaded.
  */
 function RefsWatcher() {
   const qc = useQueryClient()
@@ -105,6 +106,7 @@ export function RepoProvider({ repoId, repos, children }: { repoId: string; repo
   const qc = useQueryClient()
   // Commit colours belong to one repository; App keys this provider by it.
   const [commitColors] = useState(() => new CommitColors())
+  const feedLive = useChangeFeed(repoId)
 
   const [running, setBusy] = useState<Busy>({})
   const [jobs, setJobs] = useState<ReadonlyMap<string, Job>>(new Map())
@@ -266,12 +268,14 @@ export function RepoProvider({ repoId, repos, children }: { repoId: string; repo
 
   return (
     <RepoIdContext.Provider value={repoId}>
-      <CommitColorsContext.Provider value={commitColors}>
-        <RepoContext.Provider value={value}>
-          <RefsWatcher />
-          {children}
-        </RepoContext.Provider>
-      </CommitColorsContext.Provider>
+      <FeedLiveContext.Provider value={feedLive}>
+        <CommitColorsContext.Provider value={commitColors}>
+          <RepoContext.Provider value={value}>
+            <RefsWatcher />
+            {children}
+          </RepoContext.Provider>
+        </CommitColorsContext.Provider>
+      </FeedLiveContext.Provider>
     </RepoIdContext.Provider>
   )
 }

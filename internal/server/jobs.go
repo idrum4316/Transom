@@ -56,6 +56,8 @@ type jobStore struct {
 	seq  int
 	// retention is how long finished jobs are kept; tests shorten it.
 	retention time.Duration
+	// after, when set, is called with the repository once a job has run.
+	after func(*git.Repo)
 }
 
 func newJobStore() *jobStore {
@@ -97,6 +99,9 @@ func (s *jobStore) start(repoID, action string, repo *git.Repo, op operation) Jo
 	go func() {
 		defer cancel()
 		out, err := op(ctx, repo)
+		if s.after != nil {
+			s.after(repo)
+		}
 		s.update(j, func(v *Job) {
 			switch {
 			case err == nil:

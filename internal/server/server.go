@@ -43,11 +43,21 @@ type Options struct {
 type server struct {
 	opts Options
 	jobs *jobStore
+	feed *feed
 }
 
 // New returns the handler for the whole application.
 func New(opts Options) http.Handler {
-	s := &server{opts: opts, jobs: newJobStore()}
+	return newServer(opts).handler()
+}
+
+func newServer(opts Options) *server {
+	s := &server{opts: opts, jobs: newJobStore(), feed: newFeed()}
+	s.jobs.after = s.feed.poke
+	return s
+}
+
+func (s *server) handler() http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/meta", s.handleMeta)
@@ -60,6 +70,7 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("GET /api/repos/{repo}/commits/{rev}", s.withRepo(s.handleCommit))
 	mux.HandleFunc("GET /api/repos/{repo}/commits/{rev}/branches", s.withRepo(s.handleCommitBranches))
 	mux.HandleFunc("GET /api/repos/{repo}/diff", s.withRepo(s.handleDiff))
+	mux.HandleFunc("GET /api/repos/{repo}/events", s.handleEvents)
 	mux.HandleFunc("GET /api/repos/{repo}/jobs", s.handleJobs)
 	mux.HandleFunc("GET /api/repos/{repo}/jobs/{id}", s.handleJob)
 	mux.HandleFunc("DELETE /api/repos/{repo}/jobs/{id}", s.handleCancelJob)
@@ -67,7 +78,7 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("/api/", func(w http.ResponseWriter, r *http.Request) {
 		s.fail(w, r, http.StatusNotFound, "no such endpoint")
 	})
-	mux.Handle("/", newStaticHandler(opts.Assets))
+	mux.Handle("/", newStaticHandler(s.opts.Assets))
 
 	// Browsers only send cross-origin writes that fail this check, so it
 	// stops other sites from driving the API with the user's cookie.

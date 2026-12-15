@@ -137,6 +137,9 @@ func main() {
 			Version:      version,
 		}),
 		ReadHeaderTimeout: 10 * time.Second,
+		// Requests end when transom is stopped, so open event streams do
+		// not hold up the shutdown. Writes carry on regardless; see withRepo.
+		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 
 	url := "http://" + displayAddr(ln.Addr()) + "/"

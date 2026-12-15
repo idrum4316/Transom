@@ -96,8 +96,8 @@ In both modes, writes are accepted only from transom's own pages.
   commits; start with `>`, `@` or `#` to narrow to one kind.
 - **Themes** — gray, dark and light, from the palette.
 
-The view refreshes on its own every few seconds, so commits and edits made in
-a terminal show up without reloading.
+The view keeps itself current, so commits and edits made in a terminal show
+up within a couple of seconds without reloading.
 
 Not there yet: staging individual hunks or lines, syntax highlighting,
 interactive rebase, submodule management, and pull requests (the mockups show
@@ -127,3 +127,13 @@ operation. `internal/server/server.go` lists them all. Fetch, pull and push
 answer `202 Accepted` with a job straight away instead of waiting for git;
 `GET …/jobs/{id}` reports its progress and result, and `DELETE …/jobs/{id}`
 cancels it (see `internal/server/jobs.go`).
+
+`GET …/events` is a stream of server-sent events, one each time a
+repository's `refsHash` or `worktreeHash` (both also in `status`) moves. One
+watcher per repository runs `git status` every couple of seconds while any tab
+follows it, however many do; the client reloads only what a changed hash
+covers, and falls back to polling while the stream is down (see
+`internal/server/feed.go` and `web/src/feed.ts`). Each visible tab holds one
+stream open. Over plain HTTP/1.1 browsers allow only about six connections
+per host, so tabs close their stream while hidden; with six or more visible
+windows on one server, further requests queue behind the streams.
