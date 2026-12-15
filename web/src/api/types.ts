@@ -92,6 +92,12 @@ export interface Status {
    * to know when history needs reloading.
    */
   refsHash: string
+  /**
+   * WorktreeHash changes whenever anything else here does, and whenever a
+   * changed file or the index is written to; the browser uses it to know
+   * when status and working-copy diffs need reloading.
+   */
+  worktreeHash: string
 }
 
 /** Branch is a local branch. */
@@ -237,6 +243,16 @@ export interface FileDiff {
    * hunk.
    */
   newTotal?: number
+}
+
+/**
+ * Change is one event of GET /api/repos/{repo}/events. Its hashes are those
+ * of the repository's Status at the time: a client whose Status carries
+ * different ones should load it again.
+ */
+export interface Change {
+  refsHash: string
+  worktreeHash: string
 }
 
 /** ActionResult is the answer to an action that succeeded. */

@@ -139,7 +139,7 @@ interface PaneProps {
   after: ReactNode
   onPrev?: () => void
   onNext?: () => void
-  /** Poll for changes; used for working copy files, which change under us. */
+  /** Keep the diff current; used for working copy files, which change under us. */
   live?: boolean
   /** Extra controls placed before the layout switch. */
   extra?: ReactNode

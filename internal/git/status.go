@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha1"
 	"encoding/hex"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -43,6 +44,10 @@ type Status struct {
 	// RefsHash changes whenever any ref or HEAD moves; the browser uses it
 	// to know when history needs reloading.
 	RefsHash string `json:"refsHash"`
+	// WorktreeHash changes whenever anything else here does, and whenever a
+	// changed file or the index is written to; the browser uses it to know
+	// when status and working-copy diffs need reloading.
+	WorktreeHash string `json:"worktreeHash"`
 }
 
 // Status reports the branch, sync state and changed files.
@@ -65,7 +70,30 @@ func (r *Repo) Status(ctx context.Context) (*Status, error) {
 	h.Write([]byte(st.Head + "\x00" + st.Branch + "\x00"))
 	h.Write(refs)
 	st.RefsHash = hex.EncodeToString(h.Sum(nil))[:16]
+	st.WorktreeHash = r.worktreeHash(out, st)
 	return st, nil
+}
+
+// worktreeHash digests what git status printed, the state outside it that
+// Status reports, and the size and modification time of the index and of
+// every changed file. The file stats catch an edit to a file that was
+// already modified, which leaves git's output as it was but changes its diff.
+func (r *Repo) worktreeHash(statusOut []byte, st *Status) string {
+	h := sha1.New()
+	h.Write(statusOut)
+	fmt.Fprintf(h, "\x00%s\x00%d\x00%t\x00", st.State, st.LastFetch, st.Truncated)
+	stamp := func(path string) {
+		if fi, err := os.Lstat(path); err == nil {
+			fmt.Fprintf(h, "%d %d %o\x00", fi.Size(), fi.ModTime().UnixNano(), fi.Mode())
+		} else {
+			h.Write([]byte("-\x00"))
+		}
+	}
+	stamp(filepath.Join(r.gitDir, "index"))
+	for _, f := range st.Files {
+		stamp(filepath.Join(r.Path, filepath.FromSlash(f.Path)))
+	}
+	return hex.EncodeToString(h.Sum(nil))[:16]
 }
 
 func (r *Repo) state() string {

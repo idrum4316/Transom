@@ -43,11 +43,13 @@ type Options struct {
 type server struct {
 	opts Options
 	jobs *jobStore
+	feed *feed
 }
 
 // New returns the handler for the whole application.
 func New(opts Options) http.Handler {
-	s := &server{opts: opts, jobs: newJobStore()}
+	s := &server{opts: opts, jobs: newJobStore(), feed: newFeed()}
+	s.jobs.after = s.feed.poke
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/meta", s.handleMeta)
@@ -60,6 +62,7 @@ func New(opts Options) http.Handler {
 	mux.HandleFunc("GET /api/repos/{repo}/commits/{rev}", s.withRepo(s.handleCommit))
 	mux.HandleFunc("GET /api/repos/{repo}/commits/{rev}/branches", s.withRepo(s.handleCommitBranches))
 	mux.HandleFunc("GET /api/repos/{repo}/diff", s.withRepo(s.handleDiff))
+	mux.HandleFunc("GET /api/repos/{repo}/events", s.handleEvents)
 	mux.HandleFunc("GET /api/repos/{repo}/jobs", s.handleJobs)
 	mux.HandleFunc("GET /api/repos/{repo}/jobs/{id}", s.handleJob)
 	mux.HandleFunc("DELETE /api/repos/{repo}/jobs/{id}", s.handleCancelJob)

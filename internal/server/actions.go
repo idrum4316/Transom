@@ -258,6 +258,9 @@ func (s *server) handleAction(ctx context.Context, repo *git.Repo, w http.Respon
 		return accepted{s.jobs.start(r.PathValue("repo"), name, repo, op)}, nil
 	}
 	out, err := op(ctx, repo)
+	// Even a failed action can change things, such as a merge that stops
+	// on conflicts.
+	s.feed.poke(repo)
 	if err != nil {
 		return nil, err
 	}
