@@ -55,6 +55,12 @@ const workingCopy = ['status', 'worktree'] as const
  * moving refs/stash, so refsHash stays the same and refs must be reloaded.
  */
 const stashes = ['status', 'worktree', 'refs'] as const
+/**
+ * Push sets the upstream of a branch that has none. When the remote branch
+ * already sits at the same commit, only git config changes, so refsHash stays
+ * the same and refs (which report each branch's upstream) must be reloaded.
+ */
+const withRefs = stashes
 
 /** What each action refreshes; see Refresh. */
 export const actionRefreshes: { readonly [K in ActionName]: readonly Refresh[] } = {
@@ -69,7 +75,7 @@ export const actionRefreshes: { readonly [K in ActionName]: readonly Refresh[] }
   'tag-delete': workingCopy,
   fetch: workingCopy,
   pull: workingCopy,
-  push: workingCopy,
+  push: withRefs,
   stash: stashes,
   'stash-apply': stashes,
   'stash-pop': stashes,

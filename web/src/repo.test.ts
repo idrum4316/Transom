@@ -40,9 +40,13 @@ describe('refreshAfter', () => {
   })
 
   it('leaves history to refsHash for actions that move refs', async () => {
-    for (const action of ['commit', 'checkout', 'fetch', 'push', 'reset'] as const) {
+    for (const action of ['commit', 'checkout', 'fetch', 'reset'] as const) {
       expect(await invalidatedBy(action)).toEqual(['stagedDiff', 'status', 'unstagedDiff'])
     }
+  })
+
+  it('refreshes refs after push, which may only set an upstream', async () => {
+    expect(await invalidatedBy('push')).toEqual(['refs', 'stagedDiff', 'status', 'unstagedDiff'])
   })
 
   it('refreshes refs after stash actions, which may not move refs/stash', async () => {
