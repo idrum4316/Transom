@@ -61,10 +61,11 @@ func newFixture(t *testing.T, token string) *fixture {
 	run("add", "-A")
 	run("commit", "-q", "-m", "base")
 
-	reg, err := LoadRegistry(filepath.Join(t.TempDir(), "state", "state.json"))
+	state, err := LoadState(filepath.Join(t.TempDir(), "state", "state.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
+	reg := NewRegistry(state)
 	info, err := reg.Add(context.Background(), repo)
 	if err != nil {
 		t.Fatal(err)
@@ -425,11 +426,12 @@ func TestRegistry(t *testing.T) {
 	f := newFixture(t, "")
 	_ = f
 	file := filepath.Join(t.TempDir(), "nested", "state.json")
-	reg, err := LoadRegistry(file)
+	state, err := LoadState(file)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, err := reg.Token()
+	reg := NewRegistry(state)
+	token, err := state.Token()
 	if err != nil || len(token) < 32 {
 		t.Fatalf("token = %q, %v", token, err)
 	}
@@ -442,11 +444,12 @@ func TestRegistry(t *testing.T) {
 	}
 
 	// Everything survives a restart, readable only by the owner.
-	reloaded, err := LoadRegistry(file)
+	reloadedState, err := LoadState(file)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if again, _ := reloaded.Token(); again != token {
+	reloaded := NewRegistry(reloadedState)
+	if again, _ := reloadedState.Token(); again != token {
 		t.Error("token changed across restart")
 	}
 	if list := reloaded.List(); len(list) != 1 || list[0] != first {
@@ -460,5 +463,17 @@ func TestRegistry(t *testing.T) {
 	}
 	if _, err := reloaded.Get(context.Background(), first.ID); err == nil {
 		t.Error("removed repository still resolves")
+	}
+
+	// Removing a repository keeps the token.
+	afterRemove, err := LoadState(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(afterRemove.Repos()) != 0 {
+		t.Errorf("saved repos after remove = %+v", afterRemove.Repos())
+	}
+	if again, _ := afterRemove.Token(); again != token {
+		t.Error("token lost when the repository list was saved")
 	}
 }
