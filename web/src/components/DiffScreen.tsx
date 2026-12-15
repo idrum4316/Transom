@@ -4,8 +4,10 @@ import { fullDate, initials, shortHash } from '../lib/format'
 import { useColorOf, useCommitColors, useHeadColor } from '../lanes'
 import { useCommit, useCommitBranches } from '../queries'
 import { useRepoLinks } from '../repo'
+import { useRepoId } from '../repoId'
 import { DiffPane, Side } from './DiffView'
 import { Counts, FileIcon, FilePath, KindChip } from './FileRow'
+import { searchFor } from './history/lastSearch'
 
 /** The file diff screen: a commit's files on the left, one file's diff on the right. */
 export function DiffScreen() {
@@ -15,6 +17,7 @@ export function DiffScreen() {
   const headColor = useHeadColor()
   const commitColors = useCommitColors()
   const links = useRepoLinks()
+  const repoId = useRepoId()
   const navigate = useNavigate()
   const { data: commit, error } = useCommit(hash)
   const branch = useCommitBranches(commit?.hash)?.[0]
@@ -45,6 +48,8 @@ export function DiffScreen() {
   const file = files[index]
   const go = (i: number) => navigate(links.diff(commit.hash, files[i].path), { replace: true })
   const short = shortHash(commit.hash)
+  // Back to the history with this commit selected, which puts the list back where it was left.
+  const back = links.history(commit.hash, searchFor(repoId, commit.hash))
 
   return (
     <>
@@ -64,7 +69,7 @@ export function DiffScreen() {
         >
           <div className="flex min-w-0 items-center gap-2 text-xs text-muted">
             <span className="dot" style={{ background: color }} />
-            <Link to={links.history(commit.hash)} className="mono no-underline hover:underline" style={{ color }}>
+            <Link to={back} className="mono no-underline hover:underline" style={{ color }}>
               {short}
             </Link>
             {branch && (
@@ -119,11 +124,12 @@ export function DiffScreen() {
           after={<Side label="After" value={short} />}
           onPrev={index > 0 ? () => go(index - 1) : undefined}
           onNext={index < files.length - 1 ? () => go(index + 1) : undefined}
+          back={back}
         />
       ) : (
         <main className="flex-1 bg-panel p-6 text-muted">
           This commit changes no files.{' '}
-          <Link to={links.history(commit.hash)} className="text-text">
+          <Link to={back} className="text-text">
             Back to history
           </Link>
         </main>

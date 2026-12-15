@@ -143,10 +143,12 @@ interface PaneProps {
   live?: boolean
   /** Extra controls placed before the layout switch. */
   extra?: ReactNode
+  /** Where the History button goes; the history as it opens by default. */
+  back?: string
 }
 
 /** A file's diff with its toolbar: layout, whitespace and file navigation. */
-export function DiffPane({ target, subtitle, before, after, onPrev, onNext, live, extra }: PaneProps) {
+export function DiffPane({ target, subtitle, before, after, onPrev, onNext, live, extra, back }: PaneProps) {
   const links = useRepoLinks()
   const prefs = usePrefs()
   // Whole-file view is a per-file choice, so remember which file asked for it.
@@ -162,7 +164,7 @@ export function DiffPane({ target, subtitle, before, after, onPrev, onNext, live
   return (
     <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-panel">
       <div className="flex min-h-[52px] flex-wrap items-center gap-3 border-b border-line px-4 py-2">
-        <Link className="tb" to={links.history()}>
+        <Link className="tb" to={back ?? links.history()}>
           <Icon name="arrow-left" />
           History
         </Link>
