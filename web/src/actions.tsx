@@ -8,9 +8,10 @@ import { toast } from './state/toast'
 const Code = ({ children }: { children: string }) => <span className="mono text-text">{children}</span>
 
 /**
- * Every git operation the interface offers, in one place so the toolbar, the
- * menus and the command palette behave the same. Destructive operations ask
- * first.
+ * How every git operation the interface offers is run, in one place so the
+ * toolbar, the menus and the command palette behave the same. Destructive
+ * operations ask first. When each is available, and what it is called, is
+ * decided in commands.ts.
  */
 export function useActions() {
   const { run, openDialog } = useRepo()

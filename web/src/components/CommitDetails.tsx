@@ -1,6 +1,6 @@
 import { Link } from 'react-router'
-import { useActions } from '../actions'
 import type { CommitDetail } from '../api/types'
+import { commitCommands as cc, useRepoCtx, type CommitCtx } from '../commands'
 import { useColorOf, useHeadColor } from '../lanes'
 import { fullDate, initials, plural, reflow, shortHash } from '../lib/format'
 import { useCommit, useCommitBranches, useStatus } from '../queries'
@@ -70,7 +70,7 @@ function Meta({ commit, color }: { commit: CommitDetail; color: string }) {
 export function CommitDetails({ rev, color }: { rev: string; color: string }) {
   const headColor = useHeadColor()
   const links = useRepoLinks()
-  const actions = useActions()
+  const repo = useRepoCtx()
   const { data: commit, error } = useCommit(rev)
 
   if (error && !commit) {
@@ -83,13 +83,18 @@ export function CommitDetails({ rev, color }: { rev: string; color: string }) {
   if (!commit) {
     return <aside aria-label="Commit details" className={asideClass} aria-busy="true" />
   }
+  const ctx: CommitCtx = { ...repo, hash: commit.hash, subject: commit.subject, isHead: commit.head === true }
 
   return (
     <aside aria-label="Commit details" className={asideClass}>
       <div className="flex items-center gap-2 text-xs text-muted">
         <span>Commit</span>
         <span className="mono text-text">{shortHash(commit.hash)}</span>
-        <button className="ib" aria-label="Copy commit hash" onClick={() => actions.copy(commit.hash, 'commit hash')}>
+        <button
+          className="ib"
+          aria-label={cc.copyHash.label(ctx)}
+          onClick={() => cc.copyHash.run(ctx)}
+        >
           <Icon name="copy" size={14} />
         </button>
         {commit.head && (
@@ -140,22 +145,17 @@ export function CommitDetails({ rev, color }: { rev: string; color: string }) {
       </div>
 
       <div className="mt-auto grid grid-cols-3 gap-2 pt-2">
-        <button
-          className="tb justify-center px-2"
-          disabled={commit.head}
-          onClick={() => actions.cherryPick(commit.hash, commit.subject)}
-        >
-          Cherry-pick
-        </button>
-        <button className="tb justify-center px-2" onClick={() => actions.revert(commit.hash, commit.subject)}>
-          Revert
-        </button>
-        <button
-          className="tb justify-center px-2"
-          onClick={() => actions.createBranch(commit.hash, shortHash(commit.hash))}
-        >
-          Branch here
-        </button>
+        {[cc.cherryPick, cc.revert, cc.createBranch].map((cmd) => (
+          <button
+            key={cmd.id}
+            className="tb justify-center px-2"
+            title={cmd.label(ctx)}
+            disabled={!cmd.enabled(ctx)}
+            onClick={() => cmd.run(ctx)}
+          >
+            {cmd.short ?? cmd.label(ctx)}
+          </button>
+        ))}
       </div>
     </aside>
   )

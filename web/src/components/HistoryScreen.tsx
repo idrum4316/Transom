@@ -2,8 +2,8 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import { ContextMenu } from 'radix-ui'
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import { useActions } from '../actions'
 import type { Commit } from '../api/types'
+import { commitCommands as cc, menuEntries, useRepoCtx } from '../commands'
 import { useColorOf, useCommitColors, useHeadColor, useRecordCommitColors } from '../lanes'
 import { sortBranches, tint, type ColorOf } from '../lib/colors'
 import { initials, leafName, plural, relativeDate, shortHash } from '../lib/format'
@@ -172,7 +172,7 @@ export function HistoryScreen() {
   const commitColors = useCommitColors()
   const recordCommitColors = useRecordCommitColors()
   const links = useRepoLinks()
-  const actions = useActions()
+  const repo = useRepoCtx()
   const navigate = useNavigate()
   const [params] = useSearchParams()
   const q = params.get('q') ?? ''
@@ -304,31 +304,18 @@ export function HistoryScreen() {
   // One context menu serves every row; it is filled in for the row under
   // the pointer when it opens.
   const [menuCommit, setMenuCommit] = useState<Commit | null>(null)
-  const commitMenu = (c: Commit): MenuEntry[] => {
-    const short = shortHash(c.hash)
-    const branch = status?.branch
-    return [
-      { label: 'Check out this commit', icon: 'commit', disabled: c.head, onSelect: () => actions.checkoutCommit(c.hash) },
-      { label: 'New branch here…', icon: 'plus', onSelect: () => actions.createBranch(c.hash, short) },
-      { label: 'New tag here…', icon: 'tag', onSelect: () => actions.createTag(c.hash, short) },
+  const commitMenu = (c: Commit): MenuEntry[] =>
+    menuEntries({ ...repo, hash: c.hash, subject: c.subject, isHead: c.head === true }, [
+      cc.checkout,
+      cc.createBranch,
+      cc.createTag,
       'separator',
-      {
-        label: `Cherry-pick onto ${branch || 'HEAD'}…`,
-        icon: 'cherry',
-        disabled: c.head,
-        onSelect: () => actions.cherryPick(c.hash, c.subject),
-      },
-      { label: 'Revert…', icon: 'undo', onSelect: () => actions.revert(c.hash, c.subject) },
-      {
-        label: `Reset ${branch || 'HEAD'} to here…`,
-        icon: 'reset',
-        disabled: c.head || !branch,
-        onSelect: () => actions.reset(c.hash, c.subject),
-      },
+      cc.cherryPick,
+      cc.revert,
+      cc.reset,
       'separator',
-      { label: 'Copy commit hash', icon: 'copy', onSelect: () => actions.copy(c.hash, 'commit hash') },
-    ]
-  }
+      cc.copyHash,
+    ])
 
   const gw = layout ? Math.min(MAX_GRAPH_WIDTH, Math.max(100, graphWidth(layout.columns))) : 36
   const padTop = items.length > 0 ? items[0].start - HEADER_HEIGHT : 0
