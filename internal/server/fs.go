@@ -10,13 +10,6 @@ import (
 
 const maxDirEntries = 60
 
-type dirEntry struct {
-	Name string `json:"name"`
-	Path string `json:"path"`
-	// Repo is set when the directory is a git work tree.
-	Repo bool `json:"repo"`
-}
-
 func expandHome(p string) string {
 	if p == "~" || strings.HasPrefix(p, "~/") {
 		if home, err := os.UserHomeDir(); err == nil {
@@ -44,7 +37,7 @@ func (s *server) handleFS(w http.ResponseWriter, r *http.Request) {
 	}
 	dir = filepath.Clean(dir)
 
-	entries := []dirEntry{}
+	entries := []DirEntry{}
 	list, _ := os.ReadDir(dir)
 	lower := strings.ToLower(prefix)
 	for _, e := range list {
@@ -60,7 +53,7 @@ func (s *server) handleFS(w http.ResponseWriter, r *http.Request) {
 			continue
 		}
 		_, gitErr := os.Stat(filepath.Join(p, ".git"))
-		entries = append(entries, dirEntry{Name: name, Path: p, Repo: gitErr == nil})
+		entries = append(entries, DirEntry{Name: name, Path: p, Repo: gitErr == nil})
 	}
 	sort.Slice(entries, func(i, j int) bool {
 		if entries[i].Repo != entries[j].Repo {
@@ -72,9 +65,9 @@ func (s *server) handleFS(w http.ResponseWriter, r *http.Request) {
 		entries = entries[:maxDirEntries]
 	}
 	_, selfErr := os.Stat(filepath.Join(dir, ".git"))
-	s.json(w, r, http.StatusOK, map[string]any{
-		"dir":     dir,
-		"dirRepo": selfErr == nil,
-		"entries": entries,
+	s.json(w, r, http.StatusOK, DirListing{
+		Dir:     dir,
+		DirRepo: selfErr == nil,
+		Entries: entries,
 	})
 }

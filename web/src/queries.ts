@@ -12,8 +12,7 @@ import {
 } from '@tanstack/react-query'
 import { useCallback } from 'react'
 import { actionRefreshes, type ActionName, type Refresh } from './api/actions'
-import { api } from './api/client'
-import type { DiffTarget } from './api/types'
+import { api, type DiffTarget } from './api/client'
 import { useRepoId } from './repoId'
 
 /** Query keys. Everything about one repository lives under ['repo', id]. */

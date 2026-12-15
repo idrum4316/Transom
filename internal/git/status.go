@@ -19,9 +19,9 @@ type FileStatus struct {
 	Path     string `json:"path"`
 	OrigPath string `json:"origPath,omitempty"`
 	// Staged is the change recorded in the index relative to HEAD.
-	Staged string `json:"staged,omitempty"`
+	Staged string `json:"staged,omitempty" ts:"ChangeKind"`
 	// Unstaged is the change in the work tree relative to the index.
-	Unstaged string `json:"unstaged,omitempty"`
+	Unstaged string `json:"unstaged,omitempty" ts:"ChangeKind"`
 	Conflict bool   `json:"conflict,omitempty"`
 }
 
@@ -35,7 +35,7 @@ type Status struct {
 	Behind   int    `json:"behind"`
 	// State names an operation that is in progress: merge, rebase,
 	// cherry-pick, revert or bisect.
-	State     string       `json:"state"`
+	State     string       `json:"state" ts:"RepoState"`
 	Files     []FileStatus `json:"files"`
 	Truncated bool         `json:"truncated,omitempty"`
 	// LastFetch is when FETCH_HEAD was last written, in unix seconds.
@@ -75,33 +75,33 @@ func (r *Repo) state() string {
 	}
 	switch {
 	case exists("rebase-merge"), exists("rebase-apply"):
-		return "rebase"
+		return StateRebase
 	case exists("MERGE_HEAD"):
-		return "merge"
+		return StateMerge
 	case exists("CHERRY_PICK_HEAD"):
-		return "cherry-pick"
+		return StateCherryPick
 	case exists("REVERT_HEAD"):
-		return "revert"
+		return StateRevert
 	case exists("BISECT_LOG"):
-		return "bisect"
+		return StateBisect
 	}
-	return ""
+	return StateNone
 }
 
 func changeKind(c byte) string {
 	switch c {
 	case 'M':
-		return "modified"
+		return KindModified
 	case 'T':
-		return "typechange"
+		return KindTypeChange
 	case 'A':
-		return "added"
+		return KindAdded
 	case 'D':
-		return "deleted"
+		return KindDeleted
 	case 'R':
-		return "renamed"
+		return KindRenamed
 	case 'C':
-		return "copied"
+		return KindCopied
 	}
 	return ""
 }
@@ -166,9 +166,9 @@ func parseStatus(out []byte) *Status {
 			if len(p) < 11 {
 				continue
 			}
-			f = FileStatus{Path: p[10], Unstaged: "modified", Conflict: true}
+			f = FileStatus{Path: p[10], Unstaged: KindModified, Conflict: true}
 		case '?':
-			f = FileStatus{Path: tok[2:], Unstaged: "untracked"}
+			f = FileStatus{Path: tok[2:], Unstaged: KindUntracked}
 		default:
 			continue
 		}

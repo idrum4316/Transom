@@ -125,7 +125,7 @@ func (s *server) json(w http.ResponseWriter, r *http.Request, status int, v any)
 }
 
 func (s *server) fail(w http.ResponseWriter, r *http.Request, status int, msg string) {
-	s.json(w, r, status, map[string]string{"error": msg})
+	s.json(w, r, status, ErrorResponse{Error: msg})
 }
 
 func (s *server) error(w http.ResponseWriter, r *http.Request, err error) {
@@ -138,7 +138,7 @@ func (s *server) error(w http.ResponseWriter, r *http.Request, err error) {
 		s.fail(w, r, http.StatusBadRequest, strings.TrimPrefix(err.Error(), git.ErrInvalid.Error()+": "))
 	case errors.As(err, &ge):
 		// git understood the request and refused; its message is the answer.
-		s.fail(w, r, http.StatusUnprocessableEntity, ge.Error())
+		s.json(w, r, http.StatusUnprocessableEntity, ErrorResponse{Error: ge.Error(), Code: ge.Code})
 	case errors.As(err, &tooLarge):
 		s.fail(w, r, http.StatusRequestEntityTooLarge, "request body too large")
 	case errors.Is(err, context.Canceled):
@@ -162,10 +162,10 @@ func decode(w http.ResponseWriter, r *http.Request, v any) error {
 }
 
 func (s *server) handleMeta(w http.ResponseWriter, r *http.Request) {
-	s.json(w, r, http.StatusOK, map[string]any{
-		"version":     s.opts.Version,
-		"repos":       s.opts.Registry.List(),
-		"defaultRepo": s.opts.DefaultRepo,
+	s.json(w, r, http.StatusOK, Meta{
+		Version:     s.opts.Version,
+		Repos:       s.opts.Registry.List(),
+		DefaultRepo: s.opts.DefaultRepo,
 	})
 }
 
@@ -197,7 +197,7 @@ func (s *server) handleRemoveRepo(w http.ResponseWriter, r *http.Request) {
 		s.error(w, r, err)
 		return
 	}
-	s.json(w, r, http.StatusOK, map[string]bool{"ok": true})
+	s.json(w, r, http.StatusOK, OK{OK: true})
 }
 
 func (s *server) handleStatus(ctx context.Context, repo *git.Repo, w http.ResponseWriter, r *http.Request) (any, error) {

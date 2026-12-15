@@ -2,6 +2,7 @@ package git
 
 import (
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -263,6 +264,16 @@ func TestInputChecks(t *testing.T) {
 	for _, r := range []string{"HEAD", "main", "feature/x", "abc123^{commit}", "stash@{0}"} {
 		if err := checkRev(r); err != nil {
 			t.Errorf("checkRev(%q) = %v", r, err)
+		}
+	}
+}
+
+// TestChangeKinds checks that every status letter maps into ChangeKinds, the
+// values the web client's ChangeKind type allows.
+func TestChangeKinds(t *testing.T) {
+	for c := 0; c < 256; c++ {
+		if k := changeKind(byte(c)); k != "" && !slices.Contains(ChangeKinds, k) {
+			t.Errorf("changeKind(%q) = %q, which ChangeKinds lacks", c, k)
 		}
 	}
 }

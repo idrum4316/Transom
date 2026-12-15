@@ -459,11 +459,44 @@ func TestBranchesAndCheckout(t *testing.T) {
 	r.commit("unmerged work")
 	r.git("switch", "-q", "main")
 	var ge *Error
-	if _, err := r.DeleteBranch(ctx, "feature/one", false); !errors.As(err, &ge) {
-		t.Errorf("deleting an unmerged branch: err = %v, want *Error", err)
+	if _, err := r.DeleteBranch(ctx, "feature/one", false); !errors.As(err, &ge) || ge.Code != CodeBranchNotMerged {
+		t.Errorf("deleting an unmerged branch: err = %v (%+v), want *Error with %s", err, ge, CodeBranchNotMerged)
+	}
+	// Refusing to delete the current branch has nothing to do with merging.
+	ge = nil
+	if _, err := r.DeleteBranch(ctx, "main", false); !errors.As(err, &ge) || ge.Code != "" {
+		t.Errorf("deleting the current branch: err = %v (%+v), want *Error without a code", err, ge)
 	}
 	if _, err := r.DeleteBranch(ctx, "feature/one", true); err != nil {
 		t.Fatal(err)
+	}
+	// A branch with an upstream must be merged into that, not into HEAD.
+	r.git("branch", "old", base)
+	r.git("branch", "--track", "follows-old", "old")
+	r.git("branch", "--force", "follows-old", "main")
+	ge = nil
+	if _, err := r.DeleteBranch(ctx, "follows-old", false); !errors.As(err, &ge) || ge.Code != CodeBranchNotMerged {
+		t.Errorf("deleting a branch ahead of its upstream: err = %v (%+v), want *Error with %s", err, ge, CodeBranchNotMerged)
+	}
+	// A checked-out branch can't be deleted at all, so being ahead of its
+	// upstream must not earn the code: here or in another worktree.
+	r.git("branch", "--set-upstream-to=old", "main")
+	ge = nil
+	if _, err := r.DeleteBranch(ctx, "main", false); !errors.As(err, &ge) || ge.Code != "" {
+		t.Errorf("deleting the current branch ahead of its upstream: err = %v (%+v), want *Error without a code", err, ge)
+	}
+	r.git("branch", "--unset-upstream", "main")
+	wt := filepath.Join(t.TempDir(), "wt")
+	r.git("worktree", "add", "-q", wt, "follows-old")
+	ge = nil
+	if _, err := r.DeleteBranch(ctx, "follows-old", false); !errors.As(err, &ge) || ge.Code != "" {
+		t.Errorf("deleting a branch checked out in another worktree: err = %v (%+v), want *Error without a code", err, ge)
+	}
+	r.git("worktree", "remove", "--force", wt)
+	for _, b := range []string{"follows-old", "old"} {
+		if _, err := r.DeleteBranch(ctx, b, true); err != nil {
+			t.Fatal(err)
+		}
 	}
 
 	if _, err := r.Reset(ctx, base, "hard"); err != nil {
@@ -543,6 +576,38 @@ func TestRemoteTrackingAndPush(t *testing.T) {
 	}
 	if got := r.git("log", "-1", "--format=%s"); got != "more of their work" {
 		t.Errorf("after pull HEAD = %q", got)
+	}
+
+	// Both sides move on: the push is refused, first because the remote has
+	// commits we have not fetched, then, after a fetch, because they would
+	// be lost. Either way the error says so with a code.
+	r.gitIn(other, "commit", "-q", "--allow-empty", "-m", "theirs again")
+	r.gitIn(other, "push", "-q", "origin", "theirs")
+	r.commit("ours")
+	for _, step := range []string{"before fetch", "after fetch"} {
+		if step == "after fetch" {
+			if _, err := r.Fetch(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		var ge *Error
+		if _, err := r.Push(ctx, false); !errors.As(err, &ge) || ge.Code != CodePushRejected {
+			t.Errorf("rejected push %s: err = %v (%+v), want %s", step, err, ge, CodePushRejected)
+		}
+	}
+}
+
+func TestPushRejected(t *testing.T) {
+	for stderr, want := range map[string]bool{
+		"To /tmp/origin\n ! [rejected]        main -> main (fetch first)\nerror: failed to push some refs":      true,
+		"To /tmp/origin\n ! [rejected]        main -> main (non-fast-forward)\nerror: failed to push some refs": true,
+		"To /tmp/origin\n ! [rejected]        main -> main (stale info)\n":                                      false,
+		"To /tmp/origin\n ! [remote rejected] main -> main (pre-receive hook declined)\n":                       false,
+		"fatal: could not read from remote repository":                                                          false,
+	} {
+		if got := pushRejected(stderr); got != want {
+			t.Errorf("pushRejected(%q) = %v, want %v", stderr, got, want)
+		}
 	}
 }
 

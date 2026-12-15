@@ -3,15 +3,19 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build web test lint dev demo clean
+.PHONY: build web types test lint dev demo clean
 
 ## build: build the frontend, then the binary with it embedded (./transom)
 build: web
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o transom .
 
 ## web: build the frontend into web/dist
-web: web/node_modules
+web: types web/node_modules
 	cd web && npm run build
+
+## types: regenerate web/src/api/types.ts from the Go API types
+types:
+	go test ./internal/server -run '^TestTypeScript$$' -update
 
 web/node_modules: web/package.json web/package-lock.json
 	cd web && npm ci

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
+
+	"transom/internal/git"
 )
 
 const testToken = "s3cret-token"
@@ -289,6 +291,44 @@ func TestAPI(t *testing.T) {
 		if code != c.want || !strings.Contains(body, `"error"`) {
 			t.Errorf("%s %s %s: %d %s, want %d with an error message", c.method, c.path, c.body, code, body, c.want)
 		}
+	}
+}
+
+// A failure the client handles specially carries a code beside git's message.
+func TestErrorCode(t *testing.T) {
+	f := newFixture(t, "")
+	base := "/api/repos/" + f.id
+	post := func(action, body string) (int, ErrorResponse) {
+		t.Helper()
+		code, resp, _ := f.do("POST", base+"/"+action, body)
+		var e ErrorResponse
+		if code != http.StatusOK {
+			if err := json.Unmarshal([]byte(resp), &e); err != nil {
+				t.Fatalf("%s: %v in %s", action, err, resp)
+			}
+		}
+		return code, e
+	}
+	if err := os.WriteFile(filepath.Join(f.repo, "side.txt"), []byte("side\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, step := range [][2]string{
+		{"branch", `{"name":"side","checkout":true}`},
+		{"stage", `{"all":true}`},
+		{"commit", `{"message":"only on side"}`},
+		{"checkout", `{"ref":"main","kind":"branch"}`},
+	} {
+		if code, e := post(step[0], step[1]); code != http.StatusOK {
+			t.Fatalf("%s: %d %+v", step[0], code, e)
+		}
+	}
+	code, e := post("branch-delete", `{"name":"side"}`)
+	if code != http.StatusUnprocessableEntity || e.Code != git.CodeBranchNotMerged || e.Error == "" {
+		t.Errorf("deleting an unmerged branch: %d %+v, want 422 with code %s", code, e, git.CodeBranchNotMerged)
+	}
+	code, e = post("checkout", `{"ref":"no-such-branch","kind":"branch"}`)
+	if code != http.StatusUnprocessableEntity || e.Code != "" || e.Error == "" {
+		t.Errorf("other git failure: %d %+v, want 422 without a code", code, e)
 	}
 }
 

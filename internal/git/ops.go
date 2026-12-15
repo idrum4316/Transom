@@ -2,6 +2,7 @@ package git
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 )
@@ -156,7 +157,35 @@ func (r *Repo) DeleteBranch(ctx context.Context, name string, force bool) (strin
 	if force {
 		flag = "-D"
 	}
-	return r.write(ctx, nil, "branch", flag, "--", name)
+	out, err := r.write(ctx, nil, "branch", flag, "--", name)
+	var ge *Error
+	if !force && errors.As(err, &ge) && !r.checkedOut(ctx, name) && r.unmerged(ctx, name) {
+		ge.Code = CodeBranchNotMerged
+	}
+	return out, err
+}
+
+// checkedOut reports whether branch is the HEAD of any worktree, which
+// `git branch` refuses to delete even with force. It errs towards true, so
+// that a failure to ask never earns a refusal the branch-not-merged code.
+func (r *Repo) checkedOut(ctx context.Context, branch string) bool {
+	out, err := r.read(ctx, "for-each-ref", "--format=%(worktreepath)", "refs/heads/"+branch)
+	return err != nil || strings.TrimSpace(string(out)) != ""
+}
+
+// unmerged reports whether branch has commits that `git branch -d` would
+// refuse to lose: ones missing from its upstream, or from HEAD when it has
+// none. git's own message says so in the user's language, so this asks
+// again rather than reading it.
+func (r *Repo) unmerged(ctx context.Context, branch string) bool {
+	ref := "refs/heads/" + branch
+	into := "HEAD"
+	if out, err := r.read(ctx, "rev-parse", "--verify", "--quiet", "--symbolic-full-name", branch+"@{upstream}"); err == nil {
+		into = strings.TrimSpace(string(out))
+	}
+	_, err := r.read(ctx, "merge-base", "--is-ancestor", ref, into)
+	var ge *Error
+	return errors.As(err, &ge) && ge.ExitCode == 1
 }
 
 // CreateTag creates a lightweight tag at rev.
@@ -227,7 +256,26 @@ func (r *Repo) Push(ctx context.Context, force bool) (string, error) {
 		}
 		args = append(args, "--set-upstream", remote, st.Branch)
 	}
-	return r.write(ctx, nil, args...)
+	out, err := r.write(ctx, nil, args...)
+	var ge *Error
+	if errors.As(err, &ge) && pushRejected(ge.Stderr) {
+		ge.Code = CodePushRejected
+	}
+	return out, err
+}
+
+// pushRejected reports whether git push's report on stderr has a ref
+// refused because the remote has commits the local branch lacks. The status
+// words git prints there are not translated, unlike its hints.
+func pushRejected(stderr string) bool {
+	for _, line := range strings.Split(stderr, "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "! [rejected]") &&
+			(strings.HasSuffix(line, "(non-fast-forward)") || strings.HasSuffix(line, "(fetch first)")) {
+			return true
+		}
+	}
+	return false
 }
 
 func (r *Repo) defaultRemote(ctx context.Context) (string, error) {
@@ -343,14 +391,14 @@ func (r *Repo) Resolve(ctx context.Context, action string) (string, error) {
 		return "", invalidf("bad action %q", action)
 	}
 	switch state := r.state(); state {
-	case "merge":
+	case StateMerge:
 		if action == "continue" {
 			return r.write(ctx, nil, "commit", "--no-edit")
 		}
 		return r.write(ctx, nil, "merge", "--abort")
-	case "rebase", "cherry-pick", "revert":
+	case StateRebase, StateCherryPick, StateRevert:
 		return r.write(ctx, nil, state, "--"+action)
-	case "bisect":
+	case StateBisect:
 		if action == "abort" {
 			return r.write(ctx, nil, "bisect", "reset")
 		}

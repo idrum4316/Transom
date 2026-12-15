@@ -1,6 +1,7 @@
 import { Fragment, memo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import type { DiffHunk, DiffLine, DiffTarget, FileDiff } from '../api/types'
+import type { DiffTarget } from '../api/client'
+import type { DiffHunk, DiffLine, FileDiff } from '../api/types'
 import { hiddenLines, hunkHeader, splitRows } from '../lib/diffrows'
 import { plural, splitPath } from '../lib/format'
 import { useDiff } from '../queries'

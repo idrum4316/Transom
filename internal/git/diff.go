@@ -24,7 +24,7 @@ const (
 
 // DiffLine is one line of a hunk. Kind is "ctx", "add" or "del".
 type DiffLine struct {
-	Kind  string `json:"kind"`
+	Kind  string `json:"kind" ts:"DiffLineKind"`
 	Old   int    `json:"old,omitempty"`
 	New   int    `json:"new,omitempty"`
 	Text  string `json:"text"`
@@ -45,7 +45,7 @@ type DiffHunk struct {
 type FileDiff struct {
 	Path      string     `json:"path"`
 	OldPath   string     `json:"oldPath,omitempty"`
-	Status    string     `json:"status"`
+	Status    string     `json:"status" ts:"ChangeKind"`
 	Binary    bool       `json:"binary,omitempty"`
 	Additions int        `json:"additions"`
 	Deletions int        `json:"deletions"`
@@ -149,7 +149,7 @@ func (r *Repo) Diff(ctx context.Context, req DiffRequest) (*FileDiff, error) {
 	}
 	d.Truncated = d.Truncated || truncated
 
-	if !d.Binary && d.Status != "deleted" && len(d.Hunks) > 0 {
+	if !d.Binary && d.Status != KindDeleted && len(d.Hunks) > 0 {
 		switch {
 		case newFile != "":
 			d.NewTotal = countFileLines(newFile)
@@ -221,7 +221,7 @@ var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@
 // parseDiff reads the unified diff of a single file. Only the first file in
 // the input is considered.
 func parseDiff(data []byte) *FileDiff {
-	d := &FileDiff{Status: "modified", Hunks: []DiffHunk{}}
+	d := &FileDiff{Status: KindModified, Hunks: []DiffHunk{}}
 	lines := strings.Split(string(data), "\n")
 	if n := len(lines); n > 0 && lines[n-1] == "" {
 		lines = lines[:n-1]
@@ -241,13 +241,13 @@ header:
 			}
 			seenFile = true
 		case strings.HasPrefix(l, "new file mode"):
-			d.Status = "added"
+			d.Status = KindAdded
 		case strings.HasPrefix(l, "deleted file mode"):
-			d.Status = "deleted"
+			d.Status = KindDeleted
 		case strings.HasPrefix(l, "rename from "):
-			d.Status = "renamed"
+			d.Status = KindRenamed
 		case strings.HasPrefix(l, "copy from "):
-			d.Status = "copied"
+			d.Status = KindCopied
 		case strings.HasPrefix(l, "Binary files "), l == "GIT binary patch":
 			d.Binary = true
 		}
@@ -309,17 +309,17 @@ header:
 			text = cleanLine(text)
 			switch kind {
 			case '+':
-				h.Lines = append(h.Lines, DiffLine{Kind: "add", New: newNo, Text: text})
+				h.Lines = append(h.Lines, DiffLine{Kind: LineAdded, New: newNo, Text: text})
 				newNo++
 				remNew--
 				d.Additions++
 			case '-':
-				h.Lines = append(h.Lines, DiffLine{Kind: "del", Old: oldNo, Text: text})
+				h.Lines = append(h.Lines, DiffLine{Kind: LineDeleted, Old: oldNo, Text: text})
 				oldNo++
 				remOld--
 				d.Deletions++
 			default:
-				h.Lines = append(h.Lines, DiffLine{Kind: "ctx", Old: oldNo, New: newNo, Text: text})
+				h.Lines = append(h.Lines, DiffLine{Kind: LineContext, Old: oldNo, New: newNo, Text: text})
 				oldNo++
 				newNo++
 				remOld--
