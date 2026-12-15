@@ -65,6 +65,29 @@ func (p pathsOrAll) check() error {
 	return nil
 }
 
+// linesBody is the body of stage-lines and unstage-lines: changed lines of a
+// file's diff, by number, and the version of the diff they were picked from.
+type linesBody struct {
+	Path    string `json:"path"`
+	Version string `json:"version"`
+	Old     []int  `json:"old"`
+	New     []int  `json:"new"`
+}
+
+func (b linesBody) check() error {
+	switch {
+	case b.Path == "":
+		return missing("path")
+	case b.Version == "":
+		return missing("version")
+	case b.Old == nil && b.New == nil:
+		return missing("old or new")
+	}
+	return nil
+}
+
+func (b linesBody) lines() git.Lines { return git.Lines{Old: b.Old, New: b.New} }
+
 type refBody struct {
 	Ref string `json:"ref"`
 }
@@ -124,6 +147,21 @@ var actions = map[string]action{
 			return "", repo.UnstageAll(ctx)
 		}
 		return "", repo.Unstage(ctx, req.Paths)
+	}),
+	"stage-lines": withBody(func(ctx context.Context, repo *git.Repo, req linesBody) (string, error) {
+		if err := req.check(); err != nil {
+			return "", err
+		}
+		return "", repo.StageLines(ctx, req.Path, req.Version, req.lines())
+	}),
+	"unstage-lines": withBody(func(ctx context.Context, repo *git.Repo, req struct {
+		linesBody
+		OldPath string `json:"oldPath"`
+	}) (string, error) {
+		if err := req.check(); err != nil {
+			return "", err
+		}
+		return "", repo.UnstageLines(ctx, req.Path, req.OldPath, req.Version, req.lines())
 	}),
 	"discard": withBody(func(ctx context.Context, repo *git.Repo, req struct {
 		Paths []string `json:"paths"`

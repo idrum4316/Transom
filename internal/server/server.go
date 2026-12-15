@@ -174,6 +174,8 @@ func errorResponse(err error) (int, ErrorResponse) {
 		return http.StatusNotFound, ErrorResponse{Error: "job not found"}
 	case errors.Is(err, git.ErrInvalid):
 		return http.StatusBadRequest, ErrorResponse{Error: strings.TrimPrefix(err.Error(), git.ErrInvalid.Error()+": ")}
+	case errors.Is(err, git.ErrStale):
+		return http.StatusConflict, ErrorResponse{Error: err.Error()}
 	case errors.As(err, &ge):
 		// git understood the request and refused; its message is the answer.
 		return http.StatusUnprocessableEntity, ErrorResponse{Error: ge.Error(), Code: ge.Code}

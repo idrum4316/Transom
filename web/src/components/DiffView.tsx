@@ -1,15 +1,100 @@
-import { Fragment, memo, useState, type ReactNode } from 'react'
+import {
+  Fragment,
+  memo,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useMemo,
+  useRef,
+  useState,
+  type MouseEvent,
+  type ReactNode,
+} from 'react'
 import { Link } from 'react-router'
 import type { DiffTarget } from '../api/client'
 import type { DiffHunk, DiffLine, FileDiff } from '../api/types'
 import { hiddenLines, hunkHeader, splitRows } from '../lib/diffrows'
 import { plural, splitPath } from '../lib/format'
+import { diffKeys, hunkTarget, keyRange, lineKey, lineNumbers, pickedIn, type LineKey } from '../lib/lineselect'
 import { useDiff } from '../queries'
 import { useRepoLinks } from '../repo'
 import { setPrefs, usePrefs } from '../state/prefs'
 import { Icon } from './Icon'
 
 const LINE_HEIGHT = 21
+
+const cls = (...names: (string | false | undefined)[]) => names.filter(Boolean).join(' ')
+
+/**
+ * What the hunks of a working-copy diff offer: a button in each header that
+ * stages (or unstages) the hunk, and line numbers that pick out single lines
+ * for it to take instead.
+ */
+interface HunkStaging {
+  verb: 'Stage' | 'Unstage'
+  /** Why parts of this diff cannot be staged; the controls are off while it is set. */
+  blocked?: string
+  /** Something is already being staged; the buttons wait for it. */
+  busy: boolean
+  /** A press on a changed line's number: toggles the line, or with shift selects up to it. */
+  onPress: (key: LineKey, shift: boolean) => void
+  /** The pointer moved onto a changed line's number while pressed. */
+  onDrag: (key: LineKey) => void
+  onHunk: (hunk: DiffHunk) => void
+}
+
+interface HunkProps {
+  hunk: DiffHunk
+  /** The hunk's selected lines, as pickedIn gives them. */
+  picked: string
+  /** How many lines are selected in all, when some of them are in this hunk; else 0. */
+  count: number
+  staging?: HunkStaging
+}
+
+/** What makes a changed line's number pick the line out, when lines can be picked. */
+function gutter(key: LineKey | undefined, staging: HunkStaging | undefined) {
+  if (!key || !staging || staging.blocked) return undefined
+  return {
+    title: 'Click to select this line, shift-click or drag to select more',
+    onMouseDown: (e: MouseEvent) => {
+      if (e.button !== 0) return
+      // Keep a drag from selecting text.
+      e.preventDefault()
+      staging.onPress(key, e.shiftKey)
+    },
+    onMouseEnter: (e: MouseEvent) => {
+      if (e.buttons & 1) staging.onDrag(key)
+    },
+  }
+}
+
+function HunkHead({ hunk, count, staging, span }: Omit<HunkProps, 'picked'> & { span?: number }) {
+  const verb = staging?.verb
+  return (
+    <div className="cd hunk hunk-head" style={{ gridColumn: span ? `span ${span}` : undefined }}>
+      <span className="min-w-0 flex-1">{hunkHeader(hunk)}</span>
+      {staging && (
+        <span className="flex-none" title={staging.blocked}>
+          <button
+            className="hb"
+            disabled={!!staging.blocked || staging.busy}
+            title={
+              staging.blocked
+                ? undefined
+                : count > 0
+                  ? `${verb} the selected lines. Esc clears the selection.`
+                  : `${verb} this hunk, or select lines by their numbers to ${verb?.toLowerCase()} just those`
+            }
+            onClick={() => staging.onHunk(hunk)}
+          >
+            {verb} {count > 0 ? plural(count, 'line') : 'hunk'}
+          </button>
+        </span>
+      )}
+    </div>
+  )
+}
 
 function Text({ line }: { line: DiffLine }) {
   return (
@@ -39,26 +124,36 @@ function Gap({ lines, columns, onExpand }: { lines: number; columns: number; onE
   )
 }
 
-const SplitHunk = memo(function SplitHunk({ hunk }: { hunk: DiffHunk }) {
+const SplitHunk = memo(function SplitHunk({ hunk, picked, count, staging }: HunkProps) {
   const rows = splitRows(hunk.lines)
+  const selected = new Set(picked.split(' '))
   return (
     <div
       className="g split"
       style={{ contentVisibility: 'auto', containIntrinsicSize: `auto ${(rows.length + 1) * LINE_HEIGHT}px` }}
     >
       <div className="ln hunk" />
-      <div className="cd hunk" style={{ gridColumn: 'span 3' }}>
-        {hunkHeader(hunk)}
-      </div>
+      <HunkHead hunk={hunk} count={count} staging={staging} span={3} />
       {rows.map(({ left, right }, i) => {
         const l = !left ? 'void' : left.kind === 'del' ? 'del' : ''
         const r = !right ? 'void' : right.kind === 'add' ? 'add' : ''
+        // Context sits on both sides and has no key; a change has one on its own side.
+        const lk = left && lineKey(left)
+        const rk = right && lineKey(right)
+        const lOn = !!lk && selected.has(lk)
+        const rOn = !!rk && selected.has(rk)
+        const lg = gutter(lk, staging)
+        const rg = gutter(rk, staging)
         return (
           <Fragment key={i}>
-            <div className={`ln ${l === 'del' ? 'del-n' : l}`}>{left?.old}</div>
-            <div className={`cd ${l === 'del' ? 'del-c' : l}`}>{left && <Text line={left} />}</div>
-            <div className={`ln divide ${r === 'add' ? 'add-n' : r}`}>{right?.new}</div>
-            <div className={`cd ${r === 'add' ? 'add-c' : r}`}>{right && <Text line={right} />}</div>
+            <div className={cls('ln', l === 'del' ? 'del-n' : l, lg && 'pick', lOn && 'sel')} {...lg}>
+              {left?.old}
+            </div>
+            <div className={cls('cd', l === 'del' ? 'del-c' : l, lOn && 'sel')}>{left && <Text line={left} />}</div>
+            <div className={cls('ln divide', r === 'add' ? 'add-n' : r, rg && 'pick', rOn && 'sel')} {...rg}>
+              {right?.new}
+            </div>
+            <div className={cls('cd', r === 'add' ? 'add-c' : r, rOn && 'sel')}>{right && <Text line={right} />}</div>
           </Fragment>
         )
       })}
@@ -66,7 +161,8 @@ const SplitHunk = memo(function SplitHunk({ hunk }: { hunk: DiffHunk }) {
   )
 })
 
-const UnifiedHunk = memo(function UnifiedHunk({ hunk }: { hunk: DiffHunk }) {
+const UnifiedHunk = memo(function UnifiedHunk({ hunk, picked, count, staging }: HunkProps) {
+  const selected = new Set(picked.split(' '))
   return (
     <div
       className="g unified"
@@ -74,14 +170,22 @@ const UnifiedHunk = memo(function UnifiedHunk({ hunk }: { hunk: DiffHunk }) {
     >
       <div className="ln hunk" />
       <div className="ln hunk" />
-      <div className="cd hunk">{hunkHeader(hunk)}</div>
+      <HunkHead hunk={hunk} count={count} staging={staging} />
       {hunk.lines.map((line, i) => {
         const k = line.kind === 'ctx' ? '' : line.kind
+        const key = lineKey(line)
+        const on = !!key && selected.has(key)
+        const g = gutter(key, staging)
+        const number = cls('ln', k && k + '-n', g && 'pick', on && 'sel')
         return (
           <Fragment key={i}>
-            <div className={`ln ${k && k + '-n'}`}>{line.old}</div>
-            <div className={`ln ${k && k + '-n'}`}>{line.new}</div>
-            <div className={`cd ${k && k + '-c'}`}>
+            <div className={number} {...g}>
+              {line.old}
+            </div>
+            <div className={number} {...g}>
+              {line.new}
+            </div>
+            <div className={cls('cd', k && k + '-c', on && 'sel')}>
               <Text line={line} />
             </div>
           </Fragment>
@@ -95,15 +199,21 @@ function Notice({ children }: { children: ReactNode }) {
   return <p className="m-0 px-4 py-6 text-body text-muted">{children}</p>
 }
 
+const NONE: ReadonlySet<LineKey> = new Set()
+
 /** The hunks of one file, side by side or unified. */
 export function DiffBody({
   diff,
   layout,
   onExpand,
+  staging,
+  selected = NONE,
 }: {
   diff: FileDiff
   layout: 'split' | 'unified'
   onExpand?: () => void
+  staging?: HunkStaging
+  selected?: ReadonlySet<LineKey>
 }) {
   if (diff.binary) return <Notice>Binary file — no text diff to show.</Notice>
   if (diff.hunks.length === 0) {
@@ -117,18 +227,134 @@ export function DiffBody({
   const Hunk = layout === 'split' ? SplitHunk : UnifiedHunk
   return (
     <div className="min-w-[720px]">
-      {diff.hunks.map((hunk, i) => (
-        <Fragment key={i}>
-          <Gap lines={gaps[i]} columns={columns} onExpand={onExpand} />
-          <Hunk hunk={hunk} />
-        </Fragment>
-      ))}
+      {diff.hunks.map((hunk, i) => {
+        const picked = pickedIn(hunk, selected)
+        return (
+          <Fragment key={i}>
+            <Gap lines={gaps[i]} columns={columns} onExpand={onExpand} />
+            <Hunk hunk={hunk} picked={picked} count={picked ? selected.size : 0} staging={staging} />
+          </Fragment>
+        )
+      })}
       <Gap lines={gaps[diff.hunks.length]} columns={columns} onExpand={onExpand} />
       {diff.truncated && (
         <Notice>This diff is too large to show in full. Use git on the command line to see the rest.</Notice>
       )}
     </div>
   )
+}
+
+/** Staging or unstaging parts of a working-copy file, for DiffPane to offer. */
+export interface PaneStaging {
+  verb: 'Stage' | 'Unstage'
+  /** The whole file is being staged or unstaged. */
+  busy: boolean
+  /** Stages (or unstages) these changed lines of diff; resolves to whether that worked. */
+  apply: (diff: FileDiff, lines: { old: number[]; new: number[] }) => Promise<boolean>
+}
+
+const NO_SELECTION = { id: '', keys: NONE }
+
+/**
+ * The selected lines of a diff and the hunks' staging controls. A selection
+ * belongs to one version of one file's diff: once staging changes the diff,
+ * or another file is shown, it is gone.
+ */
+function useHunkStaging(
+  pane: PaneStaging | undefined,
+  query: ReturnType<typeof useDiff>,
+  target: string,
+  hideWhitespace: boolean,
+) {
+  const diff = query.data
+  const id = `${target} ${diff?.version ?? ''}`
+  const [selection, setSelection] = useState<{ id: string; keys: ReadonlySet<LineKey> }>(NO_SELECTION)
+  const selected = selection.id === id ? selection.keys : NONE
+  const keys = useMemo(() => (diff ? diffKeys(diff) : []), [diff])
+  const [working, setWorking] = useState(false)
+
+  // The handlers read the latest of these, so they stay the same functions
+  // and a hunk renders again only when its own lines change.
+  const latest = useRef({ id, keys, selected, diff, pane, refetch: query.refetch })
+  useLayoutEffect(() => {
+    latest.current = { id, keys, selected, diff, pane, refetch: query.refetch }
+  })
+  // Where a shift-click or drag selects from, and what a drag started with.
+  const anchor = useRef<{ id: string; key: LineKey } | null>(null)
+  const drag = useRef<{ base: ReadonlySet<LineKey>; on: boolean } | null>(null)
+  useEffect(() => {
+    const end = () => {
+      drag.current = null
+    }
+    window.addEventListener('mouseup', end)
+    return () => window.removeEventListener('mouseup', end)
+  }, [])
+
+  const extend = useCallback((key: LineKey) => {
+    const { id, keys } = latest.current
+    const from = anchor.current
+    const d = drag.current
+    if (!from || !d || from.id !== id) return
+    const next = new Set(d.base)
+    for (const k of keyRange(keys, from.key, key)) {
+      if (d.on) next.add(k)
+      else next.delete(k)
+    }
+    setSelection({ id, keys: next })
+  }, [])
+
+  const press = useCallback(
+    (key: LineKey, shift: boolean) => {
+      const { id, selected } = latest.current
+      if (!shift || anchor.current?.id !== id) anchor.current = { id, key }
+      // A plain press toggles the line, and a drag from it does the same to the lines it covers.
+      drag.current = { base: selected, on: shift || !selected.has(key) }
+      extend(key)
+    },
+    [extend],
+  )
+
+  const stageHunk = useCallback(async (hunk: DiffHunk) => {
+    const { diff, pane, selected, refetch } = latest.current
+    if (!diff || !pane) return
+    setWorking(true)
+    try {
+      await pane.apply(diff, lineNumbers(hunkTarget(hunk, selected)))
+      // Wait for the diff this changed, so the next press picks lines from it.
+      await refetch({ cancelRefetch: false })
+    } finally {
+      setWorking(false)
+    }
+  }, [])
+
+  const hasSelection = selected.size > 0
+  useEffect(() => {
+    if (!hasSelection) return
+    const onKey = (e: KeyboardEvent) => {
+      // A dialog or menu closing on Escape has already handled it.
+      if (e.key === 'Escape' && !e.defaultPrevented) setSelection(NO_SELECTION)
+    }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [hasSelection])
+
+  const verb = pane?.verb
+  const versioned = !!diff?.version
+  const doing = verb?.toLowerCase()
+  const blocked = hideWhitespace
+    ? `Show whitespace changes to ${doing} hunks or lines`
+    : diff?.truncated
+      ? `This diff is too large to ${doing} in parts`
+      : undefined
+  const busy = !!pane?.busy || working || query.isPlaceholderData
+  const staging = useMemo<HunkStaging | undefined>(
+    () =>
+      verb && versioned
+        ? { verb, blocked, busy, onPress: press, onDrag: extend, onHunk: (h) => void stageHunk(h) }
+        : undefined,
+    [verb, versioned, blocked, busy, press, extend, stageHunk],
+  )
+  return { staging, selected }
 }
 
 interface PaneProps {
@@ -145,10 +371,12 @@ interface PaneProps {
   extra?: ReactNode
   /** Where the History button goes; the history as it opens by default. */
   back?: string
+  /** Offers staging (or unstaging) single hunks and lines of a working-copy file. */
+  staging?: PaneStaging
 }
 
 /** A file's diff with its toolbar: layout, whitespace and file navigation. */
-export function DiffPane({ target, subtitle, before, after, onPrev, onNext, live, extra, back }: PaneProps) {
+export function DiffPane({ target, subtitle, before, after, onPrev, onNext, live, extra, back, staging }: PaneProps) {
   const links = useRepoLinks()
   const prefs = usePrefs()
   // Whole-file view is a per-file choice, so remember which file asked for it.
@@ -159,6 +387,7 @@ export function DiffPane({ target, subtitle, before, after, onPrev, onNext, live
   const opts = { ignoreWhitespace: prefs.hideWhitespace, full }
   const query = useDiff(target, opts, !!live)
   const diff = query.data
+  const parts = useHunkStaging(staging, query, id, prefs.hideWhitespace)
   const [dir, name] = splitPath(target.path)
 
   return (
@@ -227,7 +456,13 @@ export function DiffPane({ target, subtitle, before, after, onPrev, onNext, live
 
       <div className="min-h-0 flex-1 overflow-auto" style={{ opacity: query.isPlaceholderData ? 0.6 : 1 }}>
         {diff ? (
-          <DiffBody diff={diff} layout={prefs.diffLayout} onExpand={full ? undefined : () => setFullFor(id)} />
+          <DiffBody
+            diff={diff}
+            layout={prefs.diffLayout}
+            onExpand={full ? undefined : () => setFullFor(id)}
+            staging={parts.staging}
+            selected={parts.selected}
+          />
         ) : query.isError ? (
           <Notice>Could not load this diff: {query.error.message}</Notice>
         ) : (

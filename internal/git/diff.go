@@ -55,6 +55,11 @@ type FileDiff struct {
 	// when unknown. It lets the viewer say how many lines follow the last
 	// hunk.
 	NewTotal int `json:"newTotal,omitempty"`
+	// Version names the two contents compared, by git's object ids. A
+	// request to stage or unstage some of this diff's lines quotes it, and
+	// is refused if the file has changed since. Empty when only the file's
+	// name or mode changed.
+	Version string `json:"version,omitempty"`
 }
 
 // DiffRequest selects which diff to produce. With Commit set, the commit is
@@ -70,8 +75,19 @@ type DiffRequest struct {
 	Context int
 }
 
-// Diff produces the diff of one file.
-func (r *Repo) Diff(ctx context.Context, req DiffRequest) (*FileDiff, error) {
+// diffCommand is the git diff that answers a DiffRequest.
+type diffCommand struct {
+	args []string
+	opts cmdOpts
+	// newBlob names the object holding the new side, and newFile the file,
+	// for counting its lines.
+	newBlob, newFile string
+	// conflicted is set for an unmerged path, whose unstaged diff is taken
+	// against HEAD.
+	conflicted bool
+}
+
+func (r *Repo) diffCommand(ctx context.Context, req DiffRequest) (*diffCommand, error) {
 	if err := checkPath(req.Path); err != nil {
 		return nil, err
 	}
@@ -87,18 +103,19 @@ func (r *Repo) Diff(ctx context.Context, req DiffRequest) (*FileDiff, error) {
 	case lines == 0:
 		lines = 3
 	}
-	args := []string{"diff", "--no-color", "--no-ext-diff", "-M", "-U" + strconv.Itoa(lines)}
-	if req.IgnoreWhitespace {
-		args = append(args, "-w")
+	// --full-index puts whole object ids on the index line: the Version.
+	c := &diffCommand{
+		args: []string{"diff", "--no-color", "--no-ext-diff", "--full-index", "-M", "-U" + strconv.Itoa(lines)},
+		opts: cmdOpts{maxOutput: maxDiffBytes, literal: true},
 	}
-	opts := cmdOpts{maxOutput: maxDiffBytes, literal: true}
+	if req.IgnoreWhitespace {
+		c.args = append(c.args, "-w")
+	}
 	paths := []string{"--", req.Path}
 	if req.OldPath != "" && req.OldPath != req.Path {
 		paths = append(paths, req.OldPath)
 	}
 
-	// newBlob names the object holding the new side, for counting lines.
-	var newBlob, newFile string
 	switch {
 	case req.Commit != "":
 		if err := checkRev(req.Commit); err != nil {
@@ -112,13 +129,17 @@ func (r *Repo) Diff(ctx context.Context, req DiffRequest) (*FileDiff, error) {
 		if len(parents) > 0 {
 			base = parents[0]
 		}
-		args = append(args, base, req.Commit)
-		newBlob = req.Commit + ":" + req.Path
+		c.args = append(c.args, base, req.Commit)
+		c.newBlob = req.Commit + ":" + req.Path
+	// A working-copy diff shows the file's own text, not a textconv
+	// driver's rendering of it: staging lines builds a patch from this diff
+	// and applies it to the index, which would take in the rendered text.
 	case req.Scope == "staged":
-		args = append(args, "--cached")
-		newBlob = ":" + req.Path
+		c.args = append(c.args, "--no-textconv", "--cached")
+		c.newBlob = ":" + req.Path
 	case req.Scope == "unstaged":
-		newFile = filepath.Join(r.Path, filepath.FromSlash(req.Path))
+		c.args = append(c.args, "--no-textconv")
+		c.newFile = filepath.Join(r.Path, filepath.FromSlash(req.Path))
 		staged, conflicted, err := r.indexState(ctx, req.Path)
 		if err != nil {
 			return nil, err
@@ -127,17 +148,27 @@ func (r *Repo) Diff(ctx context.Context, req DiffRequest) (*FileDiff, error) {
 		case conflicted:
 			// A plain diff of an unmerged path is a combined diff; show
 			// the work tree against HEAD instead, conflict markers and all.
-			args = append(args, "HEAD")
+			c.args = append(c.args, "HEAD")
+			c.conflicted = true
 		case !staged:
-			args = append(args, "--no-index")
+			c.args = append(c.args, "--no-index")
 			paths = []string{"--", os.DevNull, req.Path}
-			opts.okExit = []int{1}
+			c.opts.okExit = []int{1}
 		}
 	default:
 		return nil, invalidf("diff needs a commit or a scope")
 	}
+	c.args = append(c.args, paths...)
+	return c, nil
+}
 
-	out, err := r.readOpts(ctx, opts, append(args, paths...)...)
+// Diff produces the diff of one file.
+func (r *Repo) Diff(ctx context.Context, req DiffRequest) (*FileDiff, error) {
+	c, err := r.diffCommand(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	out, err := r.readOpts(ctx, c.opts, c.args...)
 	truncated := errors.Is(err, errTruncated)
 	if err != nil && !truncated {
 		return nil, err
@@ -151,10 +182,10 @@ func (r *Repo) Diff(ctx context.Context, req DiffRequest) (*FileDiff, error) {
 
 	if !d.Binary && d.Status != KindDeleted && len(d.Hunks) > 0 {
 		switch {
-		case newFile != "":
-			d.NewTotal = countFileLines(newFile)
-		case newBlob != "":
-			d.NewTotal = r.countBlobLines(ctx, newBlob)
+		case c.newFile != "":
+			d.NewTotal = countFileLines(c.newFile)
+		case c.newBlob != "":
+			d.NewTotal = r.countBlobLines(ctx, c.newBlob)
 		}
 	}
 	return d, nil
@@ -218,10 +249,39 @@ func countFileLines(name string) int {
 
 var hunkHeader = regexp.MustCompile(`^@@ -(\d+)(?:,(\d+))? \+(\d+)(?:,(\d+))? @@ ?(.*)$`)
 
-// parseDiff reads the unified diff of a single file. Only the first file in
-// the input is considered.
-func parseDiff(data []byte) *FileDiff {
-	d := &FileDiff{Status: KindModified, Hunks: []DiffHunk{}}
+// rawLine is one line of a hunk exactly as git printed it.
+type rawLine struct {
+	// kind is ' ', '-' or '+'.
+	kind byte
+	// old and new number the line on each side; 0 on a side it is not on.
+	old, new int
+	// text is the line without its kind and newline, byte for byte.
+	text  string
+	noEOL bool
+}
+
+type rawHunk struct {
+	oldStart, oldLines, newStart, newLines int
+	section                                string
+	lines                                  []rawLine
+}
+
+// rawDiff is one file's diff as git printed it: what FileDiff shows, before
+// lines are cleaned up and cut short for display.
+type rawDiff struct {
+	status string
+	binary bool
+	// version is the pair of object ids on the index line, "old..new".
+	version string
+	// mode is the mode of a created or deleted file.
+	mode  string
+	hunks []rawHunk
+}
+
+// parseRawDiff reads the unified diff of a single file. Only the first file
+// in the input is considered.
+func parseRawDiff(data []byte) *rawDiff {
+	d := &rawDiff{status: KindModified}
 	lines := strings.Split(string(data), "\n")
 	if n := len(lines); n > 0 && lines[n-1] == "" {
 		lines = lines[:n-1]
@@ -240,20 +300,21 @@ header:
 				return d
 			}
 			seenFile = true
-		case strings.HasPrefix(l, "new file mode"):
-			d.Status = KindAdded
-		case strings.HasPrefix(l, "deleted file mode"):
-			d.Status = KindDeleted
+		case strings.HasPrefix(l, "new file mode "):
+			d.status, d.mode = KindAdded, strings.TrimPrefix(l, "new file mode ")
+		case strings.HasPrefix(l, "deleted file mode "):
+			d.status, d.mode = KindDeleted, strings.TrimPrefix(l, "deleted file mode ")
+		case strings.HasPrefix(l, "index "):
+			d.version, _, _ = strings.Cut(strings.TrimPrefix(l, "index "), " ")
 		case strings.HasPrefix(l, "rename from "):
-			d.Status = KindRenamed
+			d.status = KindRenamed
 		case strings.HasPrefix(l, "copy from "):
-			d.Status = KindCopied
+			d.status = KindCopied
 		case strings.HasPrefix(l, "Binary files "), l == "GIT binary patch":
-			d.Binary = true
+			d.binary = true
 		}
 	}
 
-	total := 0
 	for i < len(lines) {
 		m := hunkHeader.FindStringSubmatch(lines[i])
 		if m == nil {
@@ -264,17 +325,17 @@ header:
 			continue
 		}
 		i++
-		h := DiffHunk{OldLines: 1, NewLines: 1, Section: m[5], Lines: []DiffLine{}}
-		h.OldStart, _ = strconv.Atoi(m[1])
-		h.NewStart, _ = strconv.Atoi(m[3])
+		h := rawHunk{oldLines: 1, newLines: 1, section: m[5]}
+		h.oldStart, _ = strconv.Atoi(m[1])
+		h.newStart, _ = strconv.Atoi(m[3])
 		if m[2] != "" {
-			h.OldLines, _ = strconv.Atoi(m[2])
+			h.oldLines, _ = strconv.Atoi(m[2])
 		}
 		if m[4] != "" {
-			h.NewLines, _ = strconv.Atoi(m[4])
+			h.newLines, _ = strconv.Atoi(m[4])
 		}
-		oldNo, newNo := h.OldStart, h.NewStart
-		remOld, remNew := h.OldLines, h.NewLines
+		oldNo, newNo := h.oldStart, h.newStart
+		remOld, remNew := h.oldLines, h.newLines
 
 		// Lines are consumed by count, not by prefix, so file content that
 		// looks like a diff header cannot end the hunk early.
@@ -285,41 +346,21 @@ header:
 				kind, text = l[0], l[1:]
 			}
 			i++
-			if kind == '\\' {
-				if n := len(h.Lines); n > 0 {
-					h.Lines[n-1].NoEOL = true
-				}
-				continue
-			}
-			if total >= maxDiffLines {
-				d.Truncated = true
-				// Keep consuming so the counts stay right, but drop text.
-				switch kind {
-				case '+':
-					remNew--
-				case '-':
-					remOld--
-				default:
-					remOld--
-					remNew--
-				}
-				continue
-			}
-			total++
-			text = cleanLine(text)
 			switch kind {
+			case '\\':
+				if n := len(h.lines); n > 0 {
+					h.lines[n-1].noEOL = true
+				}
 			case '+':
-				h.Lines = append(h.Lines, DiffLine{Kind: LineAdded, New: newNo, Text: text})
+				h.lines = append(h.lines, rawLine{kind: '+', new: newNo, text: text})
 				newNo++
 				remNew--
-				d.Additions++
 			case '-':
-				h.Lines = append(h.Lines, DiffLine{Kind: LineDeleted, Old: oldNo, Text: text})
+				h.lines = append(h.lines, rawLine{kind: '-', old: oldNo, text: text})
 				oldNo++
 				remOld--
-				d.Deletions++
 			default:
-				h.Lines = append(h.Lines, DiffLine{Kind: LineContext, Old: oldNo, New: newNo, Text: text})
+				h.lines = append(h.lines, rawLine{kind: ' ', old: oldNo, new: newNo, text: text})
 				oldNo++
 				newNo++
 				remOld--
@@ -327,10 +368,51 @@ header:
 			}
 		}
 		if i < len(lines) && strings.HasPrefix(lines[i], "\\") {
-			if n := len(h.Lines); n > 0 {
-				h.Lines[n-1].NoEOL = true
+			if n := len(h.lines); n > 0 {
+				h.lines[n-1].noEOL = true
 			}
 			i++
+		}
+		if len(h.lines) > 0 {
+			d.hunks = append(d.hunks, h)
+		}
+	}
+	return d
+}
+
+// parseDiff reads the unified diff of a single file for display. Only the
+// first file in the input is considered.
+func parseDiff(data []byte) *FileDiff {
+	raw := parseRawDiff(data)
+	d := &FileDiff{Status: raw.status, Binary: raw.binary, Version: raw.version, Hunks: []DiffHunk{}}
+	total := 0
+	for _, rh := range raw.hunks {
+		h := DiffHunk{
+			OldStart: rh.oldStart,
+			OldLines: rh.oldLines,
+			NewStart: rh.newStart,
+			NewLines: rh.newLines,
+			Section:  rh.section,
+			Lines:    []DiffLine{},
+		}
+		for _, l := range rh.lines {
+			if total >= maxDiffLines {
+				d.Truncated = true
+				break
+			}
+			total++
+			line := DiffLine{Text: cleanLine(l.text), NoEOL: l.noEOL}
+			switch l.kind {
+			case '+':
+				line.Kind, line.New = LineAdded, l.new
+				d.Additions++
+			case '-':
+				line.Kind, line.Old = LineDeleted, l.old
+				d.Deletions++
+			default:
+				line.Kind, line.Old, line.New = LineContext, l.old, l.new
+			}
+			h.Lines = append(h.Lines, line)
 		}
 		if len(h.Lines) > 0 {
 			d.Hunks = append(d.Hunks, h)

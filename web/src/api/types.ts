@@ -243,6 +243,13 @@ export interface FileDiff {
    * hunk.
    */
   newTotal?: number
+  /**
+   * Version names the two contents compared, by git's object ids. A
+   * request to stage or unstage some of this diff's lines quotes it, and
+   * is refused if the file has changed since. Empty when only the file's
+   * name or mode changed.
+   */
+  version?: string
 }
 
 /**

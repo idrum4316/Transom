@@ -9,6 +9,14 @@
 export interface ActionBodies {
   stage: { paths: string[] } | { all: true }
   unstage: { paths: string[] } | { all: true }
+  /**
+   * Stages some changes of a file's unstaged diff: deletions by their old
+   * line numbers, additions by their new ones. version is the FileDiff's;
+   * if the file has changed since, the server answers 409 and stages nothing.
+   */
+  'stage-lines': LinesBody
+  /** Unstages some changes of a file's staged diff, as stage-lines stages them. */
+  'unstage-lines': LinesBody & { oldPath?: string }
   discard: { paths: string[] }
   commit: { message: string; amend?: boolean }
   checkout: { ref: string; kind: 'branch' | 'remote' | 'commit' | 'tag' }
@@ -32,6 +40,14 @@ export interface ActionBodies {
   rebase: { ref: string }
   continue: undefined
   abort: undefined
+}
+
+/** Changed lines of one file's diff, by number; see stage-lines. */
+export interface LinesBody {
+  path: string
+  version: string
+  old: number[]
+  new: number[]
 }
 
 export type ActionName = keyof ActionBodies
@@ -80,6 +96,8 @@ const withRefs = stashes
 export const actionRefreshes: { readonly [K in ActionName]: readonly Refresh[] } = {
   stage: workingCopy,
   unstage: workingCopy,
+  'stage-lines': workingCopy,
+  'unstage-lines': workingCopy,
   discard: workingCopy,
   commit: workingCopy,
   checkout: workingCopy,

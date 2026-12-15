@@ -1,4 +1,5 @@
 import { useMemo, type ReactNode } from 'react'
+import type { ActionBodies } from './api/actions'
 import type { Branch, FileStatus, Stash } from './api/types'
 import { plural, shortHash } from './lib/format'
 import { useStatus } from './queries'
@@ -157,6 +158,9 @@ export function useActions() {
       stageAll: () => run('stage', { all: true }, { fail: 'Could not stage' }),
       unstage: (paths: string[]) => run('unstage', { paths }, { fail: 'Could not unstage' }),
       unstageAll: () => run('unstage', { all: true }, { fail: 'Could not unstage' }),
+      stageLines: (body: ActionBodies['stage-lines']) => run('stage-lines', body, { fail: 'Could not stage' }),
+      unstageLines: (body: ActionBodies['unstage-lines']) =>
+        run('unstage-lines', body, { fail: 'Could not unstage' }),
 
       discard: (files: FileStatus[]) => {
         const paths = files.map((f) => f.path)
