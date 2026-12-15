@@ -4,7 +4,9 @@ import { useActions } from '../actions'
 import type { Branch, RemoteBranch, Stash, Tag } from '../api/types'
 import { sortBranches, tint } from '../lib/colors'
 import { plural, shortAge, shortDate } from '../lib/format'
-import { useRepo, useRepoLinks } from '../repo'
+import { useColorOf } from '../lanes'
+import { useRefs, useStatus } from '../queries'
+import { useRepoLinks } from '../repo'
 import { Icon } from './Icon'
 import { WithContextMenu, type MenuEntry } from './Menu'
 
@@ -23,7 +25,9 @@ function branchMeta(b: Branch): { text: string; strong: boolean } {
 }
 
 export function Sidebar({ selected }: { selected?: string }) {
-  const { status, refs, colorOf } = useRepo()
+  const status = useStatus()
+  const refs = useRefs()
+  const colorOf = useColorOf()
   const links = useRepoLinks()
   const actions = useActions()
   const navigate = useNavigate()

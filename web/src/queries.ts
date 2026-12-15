@@ -1,0 +1,195 @@
+/**
+ * Server data. Every query key and its options live here, behind hooks;
+ * components never build keys or read the cache themselves. TanStack Query
+ * shares one request between every caller of the same hook.
+ */
+import {
+  keepPreviousData,
+  useInfiniteQuery,
+  useQuery,
+  useQueryClient,
+  type QueryClient,
+} from '@tanstack/react-query'
+import { useCallback } from 'react'
+import { actionRefreshes, type ActionName, type Refresh } from './api/actions'
+import { api } from './api/client'
+import type { DiffTarget } from './api/types'
+import { useRepoId } from './repoId'
+
+/** Query keys. Everything about one repository lives under ['repo', id]. */
+export const keys = {
+  meta: ['meta'] as const,
+  dirs: (path: string) => ['dirs', path] as const,
+  repo: (id: string) => ['repo', id] as const,
+  status: (id: string) => ['repo', id, 'status'] as const,
+  refs: (id: string) => ['repo', id, 'refs'] as const,
+  /** Every history listing: the graph's pages and the recent commits. */
+  logs: (id: string) => ['repo', id, 'log'] as const,
+  log: (id: string, refs: string[], q: string) => ['repo', id, 'log', { refs, q }] as const,
+  recentCommits: (id: string) => ['repo', id, 'log', 'recent'] as const,
+  commits: (id: string) => ['repo', id, 'commit'] as const,
+  commit: (id: string, rev: string) => ['repo', id, 'commit', rev] as const,
+  commitBranches: (id: string, rev: string) => ['repo', id, 'commit', rev, 'branches'] as const,
+  paletteSearches: (id: string) => ['repo', id, 'palette'] as const,
+  palette: (id: string, q: string) => ['repo', id, 'palette', q] as const,
+  /** Diffs of working-copy files live under worktreeDiffs, commit diffs beside them. */
+  diff: (id: string, target: DiffTarget, opts: DiffOptions) =>
+    ['repo', id, 'diff', 'scope' in target ? 'worktree' : 'commit', target, opts] as const,
+  worktreeDiffs: (id: string) => ['repo', id, 'diff', 'worktree'] as const,
+}
+
+const refreshKeys: Record<Refresh, (id: string) => readonly unknown[]> = {
+  status: keys.status,
+  worktree: keys.worktreeDiffs,
+  refs: keys.refs,
+}
+
+/**
+ * Refreshes the data an action may have changed, as its entry in
+ * actionRefreshes declares. History and commits are left to
+ * refreshAfterRefsMoved, which the status poll triggers.
+ */
+export function refreshAfter(qc: QueryClient, repoId: string, action: ActionName): Promise<void> {
+  return Promise.all(
+    actionRefreshes[action].map((r) => qc.invalidateQueries({ queryKey: refreshKeys[r](repoId) })),
+  ).then(() => undefined)
+}
+
+/** Refreshes everything that depends on where refs point: refs, history, commits and searches. */
+export function refreshAfterRefsMoved(qc: QueryClient, repoId: string): Promise<void> {
+  return Promise.all(
+    [keys.refs, keys.logs, keys.commits, keys.paletteSearches].map((key) =>
+      qc.invalidateQueries({ queryKey: key(repoId) }),
+    ),
+  ).then(() => undefined)
+}
+
+const STATUS_POLL_MS = 3000
+/** Commits per page of the history graph. */
+const LOG_PAGE = 400
+/** Commits the palette offers before anything is typed. */
+const RECENT_COMMITS = 30
+/** Commits a palette search returns. */
+const PALETTE_RESULTS = 12
+
+/** Server metadata, including the list of open repositories. */
+export function useMeta() {
+  return useQuery({ queryKey: keys.meta, queryFn: api.meta, staleTime: 60_000 })
+}
+
+/** Reloads the server metadata, after a repository is added or removed. */
+export function useRefreshMeta(): () => Promise<void> {
+  const qc = useQueryClient()
+  return useCallback(() => qc.invalidateQueries({ queryKey: keys.meta }), [qc])
+}
+
+/** Directories on the server under path, for completing repository paths. */
+export function useDirs(path: string, enabled: boolean) {
+  return useQuery({
+    queryKey: keys.dirs(path),
+    queryFn: ({ signal }) => api.dirs(path, signal),
+    enabled,
+    placeholderData: keepPreviousData,
+    staleTime: 10_000,
+  }).data
+}
+
+/** Working copy status, polled; its refsHash tells when refs move. */
+export function useStatus() {
+  const repoId = useRepoId()
+  return useQuery({
+    queryKey: keys.status(repoId),
+    queryFn: ({ signal }) => api.status(repoId, signal),
+    refetchInterval: STATUS_POLL_MS,
+  }).data
+}
+
+/** Branches, remotes, tags and stashes. */
+export function useRefs() {
+  const repoId = useRepoId()
+  return useQuery({
+    queryKey: keys.refs(repoId),
+    queryFn: ({ signal }) => api.refs(repoId, signal),
+    staleTime: Infinity,
+  }).data
+}
+
+/**
+ * History in pages, limited to refs (all refs when empty) and, when q is
+ * set, to commits matching it. A search is not paged.
+ */
+export function useLog(refs: string[], q: string) {
+  const repoId = useRepoId()
+  return useInfiniteQuery({
+    queryKey: keys.log(repoId, refs, q),
+    queryFn: ({ pageParam, signal }) => api.log(repoId, { limit: LOG_PAGE, skip: pageParam, refs, q }, signal),
+    initialPageParam: 0,
+    getNextPageParam: (last, pages) =>
+      q || last.length < LOG_PAGE ? undefined : pages.reduce((n, p) => n + p.length, 0),
+    staleTime: Infinity,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** The newest commits across all refs; empty until loaded. */
+export function useRecentCommits() {
+  const repoId = useRepoId()
+  return useQuery({
+    queryKey: keys.recentCommits(repoId),
+    queryFn: ({ signal }) => api.log(repoId, { limit: RECENT_COMMITS }, signal),
+    staleTime: Infinity,
+  }).data
+}
+
+/** Commits matching q, searching metadata only so it can run as the user types. */
+export function usePaletteSearch(q: string, enabled: boolean) {
+  const repoId = useRepoId()
+  return useQuery({
+    queryKey: keys.palette(repoId, q),
+    // Finding commits by file path is too slow to run per keystroke.
+    queryFn: ({ signal }) => api.log(repoId, { limit: PALETTE_RESULTS, q, paths: false }, signal),
+    enabled,
+    placeholderData: keepPreviousData,
+    staleTime: 30_000,
+  })
+}
+
+/** One commit with its files. While another loads, the previous one stays as placeholder data. */
+export function useCommit(rev: string | undefined) {
+  const repoId = useRepoId()
+  return useQuery({
+    queryKey: keys.commit(repoId, rev ?? ''),
+    queryFn: ({ signal }) => api.commit(repoId, rev!, signal),
+    enabled: !!rev,
+    staleTime: Infinity,
+    placeholderData: keepPreviousData,
+  })
+}
+
+/** Branches that contain a commit; undefined until the server has walked history. */
+export function useCommitBranches(rev: string | undefined) {
+  const repoId = useRepoId()
+  return useQuery({
+    queryKey: keys.commitBranches(repoId, rev ?? ''),
+    queryFn: ({ signal }) => api.commitBranches(repoId, rev!, signal),
+    enabled: !!rev,
+    staleTime: Infinity,
+  }).data
+}
+
+export interface DiffOptions {
+  ignoreWhitespace?: boolean
+  full?: boolean
+}
+
+/** A file's diff. Live diffs, of working-copy files, are polled since they change under us. */
+export function useDiff(target: DiffTarget, opts: DiffOptions, live: boolean) {
+  const repoId = useRepoId()
+  return useQuery({
+    queryKey: keys.diff(repoId, target, opts),
+    queryFn: ({ signal }) => api.diff(repoId, target, opts, signal),
+    placeholderData: keepPreviousData,
+    refetchInterval: live ? 4000 : false,
+    staleTime: live ? 0 : Infinity,
+  })
+}

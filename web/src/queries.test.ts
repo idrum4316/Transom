@@ -1,7 +1,7 @@
 import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 import type { ActionName } from './api/actions'
-import { keys, refreshAfter } from './repo'
+import { keys, refreshAfter, refreshAfterRefsMoved } from './queries'
 
 const id = 'r'
 
@@ -16,6 +16,7 @@ function seeded() {
     commit: keys.commit(id, 'abc'),
     branches: keys.commitBranches(id, 'abc'),
     palette: keys.palette(id, 'fix'),
+    recent: keys.recentCommits(id),
     commitDiff: keys.diff(id, { commit: 'abc', path: 'a.go' }, {}),
     stagedDiff: keys.diff(id, { scope: 'staged', path: 'a.go' }, {}),
     unstagedDiff: keys.diff(id, { scope: 'unstaged', path: 'b.go' }, { full: true }),
@@ -53,5 +54,17 @@ describe('refreshAfter', () => {
     for (const action of ['stash', 'stash-apply', 'stash-pop', 'stash-drop'] as const) {
       expect(await invalidatedBy(action)).toEqual(['refs', 'stagedDiff', 'status', 'unstagedDiff'])
     }
+  })
+})
+
+describe('refreshAfterRefsMoved', () => {
+  it('refreshes refs, history, commits and searches, but not the working copy', async () => {
+    const { qc, all } = seeded()
+    await refreshAfterRefsMoved(qc, id)
+    const invalidated = Object.entries(all)
+      .filter(([, key]) => qc.getQueryState(key)?.isInvalidated)
+      .map(([name]) => name)
+      .sort()
+    expect(invalidated).toEqual(['branches', 'commit', 'log', 'logPage2', 'palette', 'recent', 'refs'])
   })
 })

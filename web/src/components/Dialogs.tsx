@@ -1,6 +1,7 @@
 import { Dialog } from 'radix-ui'
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { shortHash } from '../lib/format'
+import { useStatus } from '../queries'
 import { useRepo, type DialogState } from '../repo'
 import { Icon } from './Icon'
 import { OpenRepoForm } from './OpenRepoForm'
@@ -81,7 +82,8 @@ function useSubmit(onClose: () => void) {
 }
 
 function BranchDialog({ d, onClose }: { d: Extract<DialogState, { type: 'branch' }>; onClose: () => void }) {
-  const { run, status } = useRepo()
+  const { run } = useRepo()
+  const status = useStatus()
   const [name, setName] = useState('')
   const [checkout, setCheckout] = useState(true)
   const { pending, submit } = useSubmit(onClose)
@@ -172,7 +174,8 @@ function TagDialog({ d, onClose }: { d: Extract<DialogState, { type: 'tag' }>; o
 }
 
 function StashDialog({ onClose }: { onClose: () => void }) {
-  const { run, status } = useRepo()
+  const { run } = useRepo()
+  const status = useStatus()
   const [message, setMessage] = useState('')
   const hasUntracked = status?.files.some((f) => f.unstaged === 'untracked') ?? false
   const [untracked, setUntracked] = useState(hasUntracked)
@@ -223,7 +226,8 @@ const resetModes = [
 ] as const
 
 function ResetDialog({ d, onClose }: { d: Extract<DialogState, { type: 'reset' }>; onClose: () => void }) {
-  const { run, status } = useRepo()
+  const { run } = useRepo()
+  const status = useStatus()
   const [mode, setMode] = useState<(typeof resetModes)[number]['mode']>('mixed')
   const { pending, submit } = useSubmit(onClose)
   const branch = status?.branch || 'HEAD'

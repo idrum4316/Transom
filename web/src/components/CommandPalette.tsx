@@ -1,13 +1,12 @@
-import { keepPreviousData, useQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { Dialog, VisuallyHidden } from 'radix-ui'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { useActions } from '../actions'
-import { api } from '../api/client'
-import type { Commit, CommitDetail } from '../api/types'
+import { useColorOf, useCommitColors, useHeadColor } from '../lanes'
 import { sortBranches, tint } from '../lib/colors'
 import { relativeDate, shortHash, splitPath } from '../lib/format'
-import { commitColors, keys, useRepo, useRepoLinks } from '../repo'
+import { useCommit, usePaletteSearch, useRecentCommits, useRefs, useStatus } from '../queries'
+import { useRepo, useRepoLinks } from '../repo'
 import { setPrefs, type Theme } from '../state/prefs'
 import { modKey } from './Header'
 import { Icon, type IconName } from './Icon'
@@ -89,11 +88,16 @@ export function CommandPalette() {
 }
 
 function PaletteBody({ initial }: { initial: string }) {
-  const { repoId, refs, status, colorOf, headColor, closePalette, openDialog } = useRepo()
+  const { closePalette, openDialog } = useRepo()
+  const refs = useRefs()
+  const status = useStatus()
+  const colorOf = useColorOf()
+  const headColor = useHeadColor()
+  const commitColors = useCommitColors()
+  const recent = useRecentCommits()
   const actions = useActions()
   const links = useRepoLinks()
   const navigate = useNavigate()
-  const qc = useQueryClient()
   const [params] = useSearchParams()
 
   const [input, setInput] = useState(initial)
@@ -104,14 +108,15 @@ function PaletteBody({ initial }: { initial: string }) {
   const selectedHash = params.get('commit') ?? status?.head ?? ''
   const branch = status?.branch ?? ''
 
-  const found = useQuery({
-    queryKey: keys.palette(repoId, searchText),
-    // Metadata only: finding commits by file path is too slow to run per keystroke.
-    queryFn: ({ signal }) => api.log(repoId, { limit: 12, q: searchText, paths: false }, signal),
-    enabled: searchText.length >= 2 && (!mode || mode.group === 'Commits'),
-    placeholderData: keepPreviousData,
-    staleTime: 30_000,
-  })
+  const found = usePaletteSearch(searchText, searchText.length >= 2 && (!mode || mode.group === 'Commits'))
+
+  // Subject of the selected commit for confirmation dialogs; usually already
+  // loaded for the history screen's details panel.
+  const selectedCommit = useCommit(selectedHash && selectedHash !== 'wip' ? selectedHash : undefined)
+  const selectedSubject =
+    (selectedCommit.isPlaceholderData ? undefined : selectedCommit.data?.subject) ??
+    recent?.find((c) => c.hash === selectedHash)?.subject ??
+    shortHash(selectedHash)
 
   // True once the server's answer for exactly this query has arrived. Until
   // then commits are matched locally, like everything else.
@@ -214,7 +219,6 @@ function PaletteBody({ initial }: { initial: string }) {
       command('stash-pop', 'stash', 'Pop latest stash', () => void actions.stashPop(latest))
     }
     if (selectedHash && selectedHash !== 'wip') {
-      const subject = cachedSubject(qc, repoId, selectedHash)
       command('checkout-commit', 'commit', `Checkout commit ${short} (detached HEAD)`, () =>
         void actions.checkoutCommit(selectedHash),
       )
@@ -222,7 +226,7 @@ function PaletteBody({ initial }: { initial: string }) {
         'cherry-pick',
         'cherry',
         `Cherry-pick ${short} onto ${onto}…`,
-        () => actions.cherryPick(selectedHash, subject),
+        () => actions.cherryPick(selectedHash, selectedSubject),
         (q) => (
           <>
             <Highlight text="Cherry-pick " query={q} />
@@ -233,9 +237,9 @@ function PaletteBody({ initial }: { initial: string }) {
           </>
         ),
       )
-      command('revert', 'undo', `Revert ${short}…`, () => actions.revert(selectedHash, subject))
+      command('revert', 'undo', `Revert ${short}…`, () => actions.revert(selectedHash, selectedSubject))
       command('branch-here', 'plus', `Create branch at ${short}…`, () => actions.createBranch(selectedHash, short))
-      command('reset', 'reset', `Reset ${onto} to ${short}…`, () => actions.reset(selectedHash, subject))
+      command('reset', 'reset', `Reset ${onto} to ${short}…`, () => actions.reset(selectedHash, selectedSubject))
       command('copy-hash', 'copy', `Copy hash of ${short}`, () => void actions.copy(selectedHash, 'commit hash'))
     }
     command('pull-rebase', 'pull', 'Pull with rebase', () => void actions.pull('rebase'))
@@ -249,8 +253,8 @@ function PaletteBody({ initial }: { initial: string }) {
     }
 
     // Commits: server-side search once there is a query, otherwise the most
-    // recent ones already loaded for the history view.
-    const commits = fromServer && found.data ? found.data : recentCommits(qc, repoId)
+    // recent ones.
+    const commits = (fromServer && found.data ? found.data : recent) ?? []
     for (const c of commits) {
       const color = commitColors.get(c.hash)
       list.push({
@@ -280,7 +284,7 @@ function PaletteBody({ initial }: { initial: string }) {
       })
     }
     return list
-  }, [refs, status, colorOf, headColor, actions, links, navigate, qc, repoId, selectedHash, branch, fromServer, found.data, openDialog])
+  }, [refs, status, colorOf, headColor, commitColors, recent, actions, links, navigate, selectedHash, selectedSubject, branch, fromServer, found.data, openDialog])
 
   // Filter, rank within each group, and cap groups unless a mode narrows to one.
   const visible = useMemo(() => {
@@ -428,18 +432,4 @@ function BranchName({ dir, name, full, query }: { dir: string; name: string; ful
       {i >= dir.length || i < 0 ? <Highlight text={name} query={query} /> : name}
     </>
   )
-}
-
-type QueryClient = ReturnType<typeof useQueryClient>
-
-/** The newest commits already loaded for the history view. */
-function recentCommits(qc: QueryClient, repoId: string): Commit[] {
-  const data = qc.getQueryData<InfiniteData<Commit[]>>(keys.log(repoId, [], ''))
-  return data?.pages[0]?.slice(0, 30) ?? []
-}
-
-/** Subject of a commit if it has been loaded, for confirmation dialogs. */
-function cachedSubject(qc: QueryClient, repoId: string, hash: string): string {
-  const detail = qc.getQueryData<CommitDetail>(keys.commit(repoId, hash))
-  return detail?.subject ?? recentCommits(qc, repoId).find((c) => c.hash === hash)?.subject ?? shortHash(hash)
 }

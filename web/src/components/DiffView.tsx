@@ -1,11 +1,10 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Fragment, memo, useState, type ReactNode } from 'react'
 import { Link } from 'react-router'
-import { api } from '../api/client'
 import type { DiffHunk, DiffLine, DiffTarget, FileDiff } from '../api/types'
 import { hiddenLines, hunkHeader, splitRows } from '../lib/diffrows'
 import { plural, splitPath } from '../lib/format'
-import { keys, useRepo, useRepoLinks } from '../repo'
+import { useDiff } from '../queries'
+import { useRepoLinks } from '../repo'
 import { setPrefs, usePrefs } from '../state/prefs'
 import { Icon } from './Icon'
 
@@ -147,7 +146,6 @@ interface PaneProps {
 
 /** A file's diff with its toolbar: layout, whitespace and file navigation. */
 export function DiffPane({ target, subtitle, before, after, onPrev, onNext, live, extra }: PaneProps) {
-  const { repoId } = useRepo()
   const links = useRepoLinks()
   const prefs = usePrefs()
   // Whole-file view is a per-file choice, so remember which file asked for it.
@@ -156,13 +154,7 @@ export function DiffPane({ target, subtitle, before, after, onPrev, onNext, live
   const full = fullFor === id
 
   const opts = { ignoreWhitespace: prefs.hideWhitespace, full }
-  const query = useQuery({
-    queryKey: keys.diff(repoId, target, opts),
-    queryFn: ({ signal }) => api.diff(repoId, target, opts, signal),
-    placeholderData: keepPreviousData,
-    refetchInterval: live ? 4000 : false,
-    staleTime: live ? 0 : Infinity,
-  })
+  const query = useDiff(target, opts, !!live)
   const diff = query.data
   const [dir, name] = splitPath(target.path)
 

@@ -1,40 +1,19 @@
-import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 import { useActions } from '../actions'
-import { api } from '../api/client'
 import type { CommitDetail } from '../api/types'
+import { useColorOf, useHeadColor } from '../lanes'
 import { fullDate, initials, plural, reflow, shortHash } from '../lib/format'
-import { keys, useRepo, useRepoLinks } from '../repo'
+import { useCommit, useCommitBranches, useStatus } from '../queries'
+import { useRepoLinks } from '../repo'
 import { Counts, DiffBars, FileIcon, FilePath, KindChip } from './FileRow'
 import { Icon } from './Icon'
-
-export function useCommit(rev: string | undefined) {
-  const { repoId } = useRepo()
-  return useQuery({
-    queryKey: keys.commit(repoId, rev ?? ''),
-    queryFn: ({ signal }) => api.commit(repoId, rev!, signal),
-    enabled: !!rev,
-    staleTime: Infinity,
-    placeholderData: keepPreviousData,
-  })
-}
-
-/** Branches that contain a commit; undefined until the server has walked history. */
-export function useCommitBranches(rev: string | undefined) {
-  const { repoId } = useRepo()
-  return useQuery({
-    queryKey: keys.commitBranches(repoId, rev ?? ''),
-    queryFn: ({ signal }) => api.commitBranches(repoId, rev!, signal),
-    enabled: !!rev,
-    staleTime: Infinity,
-  }).data
-}
 
 const asideClass =
   'flex w-full flex-none flex-col gap-[18px] overflow-y-auto border-t border-line bg-panel2 px-[18px] pt-[18px] pb-5 md:w-[380px] md:border-t-0 md:border-l max-md:max-h-[45%]'
 
 function Meta({ commit, color }: { commit: CommitDetail; color: string }) {
-  const { status, colorOf } = useRepo()
+  const status = useStatus()
+  const colorOf = useColorOf()
   const links = useRepoLinks()
   const branches = useCommitBranches(commit.hash) ?? []
   const branch = branches.find((b) => b === status?.branch) ?? branches[0]
@@ -89,7 +68,7 @@ function Meta({ commit, color }: { commit: CommitDetail; color: string }) {
 
 /** The right-hand panel of the history screen: one commit in detail. */
 export function CommitDetails({ rev, color }: { rev: string; color: string }) {
-  const { headColor } = useRepo()
+  const headColor = useHeadColor()
   const links = useRepoLinks()
   const actions = useActions()
   const { data: commit, error } = useCommit(rev)
@@ -184,7 +163,8 @@ export function CommitDetails({ rev, color }: { rev: string; color: string }) {
 
 /** Shown in place of commit details when the uncommitted-changes row is selected. */
 export function WorkingCopySummary() {
-  const { status, headColor } = useRepo()
+  const status = useStatus()
+  const headColor = useHeadColor()
   const links = useRepoLinks()
   const files = status?.files ?? []
   const staged = files.filter((f) => f.staged).length

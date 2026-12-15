@@ -1,6 +1,7 @@
 import { useMemo, type ReactNode } from 'react'
 import type { Branch, FileStatus, Stash } from './api/types'
 import { plural, shortHash } from './lib/format'
+import { useStatus } from './queries'
 import { useRepo } from './repo'
 import { toast } from './state/toast'
 
@@ -12,7 +13,8 @@ const Code = ({ children }: { children: string }) => <span className="mono text-
  * first.
  */
 export function useActions() {
-  const { run, openDialog, status } = useRepo()
+  const { run, openDialog } = useRepo()
+  const status = useStatus()
 
   return useMemo(() => {
     const branch = status?.branch ?? ''

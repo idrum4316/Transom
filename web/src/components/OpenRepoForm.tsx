@@ -1,8 +1,7 @@
-import { keepPreviousData, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useState, type FormEvent } from 'react'
 import { useNavigate } from 'react-router'
 import { api } from '../api/client'
-import { keys } from '../repo'
+import { useDirs, useRefreshMeta } from '../queries'
 import { Icon } from './Icon'
 
 /**
@@ -10,27 +9,21 @@ import { Icon } from './Icon'
  * names, since nobody remembers exact paths on a remote machine.
  */
 export function OpenRepoForm({ onOpened }: { onOpened?: () => void }) {
-  const qc = useQueryClient()
+  const refreshMeta = useRefreshMeta()
   const navigate = useNavigate()
   const [path, setPath] = useState('~/')
   const [error, setError] = useState('')
   const [pending, setPending] = useState(false)
 
   const completable = path.startsWith('/') || path.startsWith('~')
-  const listing = useQuery({
-    queryKey: ['dirs', path],
-    queryFn: ({ signal }) => api.dirs(path, signal),
-    enabled: completable,
-    placeholderData: keepPreviousData,
-    staleTime: 10_000,
-  }).data
+  const listing = useDirs(path, completable)
 
   async function open(target: string) {
     setPending(true)
     setError('')
     try {
       const info = await api.addRepo(target)
-      await qc.invalidateQueries({ queryKey: keys.meta })
+      await refreshMeta()
       onOpened?.()
       navigate(`/r/${encodeURIComponent(info.id)}/history`)
     } catch (err) {
