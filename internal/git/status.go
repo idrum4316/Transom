@@ -19,9 +19,9 @@ type FileStatus struct {
 	Path     string `json:"path"`
 	OrigPath string `json:"origPath,omitempty"`
 	// Staged is the change recorded in the index relative to HEAD.
-	Staged string `json:"staged,omitempty"`
+	Staged string `json:"staged,omitempty" ts:"ChangeKind"`
 	// Unstaged is the change in the work tree relative to the index.
-	Unstaged string `json:"unstaged,omitempty"`
+	Unstaged string `json:"unstaged,omitempty" ts:"ChangeKind"`
 	Conflict bool   `json:"conflict,omitempty"`
 }
 
@@ -35,7 +35,7 @@ type Status struct {
 	Behind   int    `json:"behind"`
 	// State names an operation that is in progress: merge, rebase,
 	// cherry-pick, revert or bisect.
-	State     string       `json:"state"`
+	State     string       `json:"state" ts:"RepoState"`
 	Files     []FileStatus `json:"files"`
 	Truncated bool         `json:"truncated,omitempty"`
 	// LastFetch is when FETCH_HEAD was last written, in unix seconds.

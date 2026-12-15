@@ -10,7 +10,7 @@ import (
 type FileChange struct {
 	Path      string `json:"path"`
 	OldPath   string `json:"oldPath,omitempty"`
-	Status    string `json:"status"`
+	Status    string `json:"status" ts:"ChangeKind"`
 	Additions int    `json:"additions"`
 	Deletions int    `json:"deletions"`
 	Binary    bool   `json:"binary,omitempty"`

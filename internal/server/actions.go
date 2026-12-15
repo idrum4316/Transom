@@ -242,7 +242,7 @@ func (s *server) handleAction(ctx context.Context, repo *git.Repo, w http.Respon
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"ok": true, "output": out}, nil
+	return ActionResult{OK: true, Output: out}, nil
 }
 
 // decodeStrict decodes one JSON object into v, refusing fields v does not

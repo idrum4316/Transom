@@ -13,7 +13,7 @@ import (
 type Ref struct {
 	Name string `json:"name"`
 	// Type is "head" (local branch), "remote" or "tag".
-	Type string `json:"type"`
+	Type string `json:"type" ts:"RefType"`
 	// Current marks the branch HEAD is attached to.
 	Current bool `json:"current,omitempty"`
 }

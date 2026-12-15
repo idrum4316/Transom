@@ -23,7 +23,22 @@ type Error struct {
 	Args     []string
 	ExitCode int
 	Stderr   string
+	// Code classifies a failure a client may want to handle specially,
+	// such as CodePushRejected; it is empty for everything else.
+	Code string
 }
+
+// Values of Error.Code. They are part of the API: the web client receives
+// them as the code of an error response.
+const (
+	// CodePushRejected: the remote branch has commits the local one lacks,
+	// so a push without force was refused. Pulling first would help.
+	CodePushRejected = "push-rejected"
+	// CodeBranchNotMerged: deleting a branch without force was refused
+	// because its commits are not merged into its upstream, or into HEAD
+	// when it has none.
+	CodeBranchNotMerged = "branch-not-merged"
+)
 
 func (e *Error) Error() string {
 	if msg := strings.TrimSpace(e.Stderr); msg != "" {

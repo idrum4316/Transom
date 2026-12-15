@@ -24,7 +24,7 @@ const (
 
 // DiffLine is one line of a hunk. Kind is "ctx", "add" or "del".
 type DiffLine struct {
-	Kind  string `json:"kind"`
+	Kind  string `json:"kind" ts:"DiffLineKind"`
 	Old   int    `json:"old,omitempty"`
 	New   int    `json:"new,omitempty"`
 	Text  string `json:"text"`
@@ -45,7 +45,7 @@ type DiffHunk struct {
 type FileDiff struct {
 	Path      string     `json:"path"`
 	OldPath   string     `json:"oldPath,omitempty"`
-	Status    string     `json:"status"`
+	Status    string     `json:"status" ts:"ChangeKind"`
 	Binary    bool       `json:"binary,omitempty"`
 	Additions int        `json:"additions"`
 	Deletions int        `json:"deletions"`

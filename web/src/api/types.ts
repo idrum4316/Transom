@@ -1,31 +1,73 @@
-// Shapes of the JSON API served by the Go backend (internal/git, internal/server).
+// Code generated from the Go types in internal/git and internal/server. DO NOT EDIT.
+// Regenerate with "make types" after changing them.
 
+/** How a file changed. */
+export type ChangeKind = 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'typechange' | 'untracked'
+
+/** An operation in progress; empty when there is none. */
+export type RepoState = '' | 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'bisect'
+
+/** A local branch (head), remote-tracking branch or tag. */
+export type RefType = 'head' | 'remote' | 'tag'
+
+/** Context, added or deleted. */
+export type DiffLineKind = 'ctx' | 'add' | 'del'
+
+/** Failures the client may handle specially; see ErrorResponse.code. */
+export type ErrorCode = 'push-rejected' | 'branch-not-merged'
+
+/** RepoInfo identifies a repository the server knows about. */
 export interface RepoInfo {
   id: string
   name: string
   path: string
 }
 
+/** Meta describes the server and the repositories it knows. */
 export interface Meta {
   version: string
   repos: RepoInfo[]
+  /** DefaultRepo is the id of the repository to open first. */
   defaultRepo: string
 }
 
-export type ChangeKind = 'modified' | 'added' | 'deleted' | 'renamed' | 'copied' | 'typechange' | 'untracked'
+/** DirEntry is a directory offered when completing a path. */
+export interface DirEntry {
+  name: string
+  path: string
+  /** Repo is set when the directory is a git work tree. */
+  repo: boolean
+}
 
+/** DirListing is the answer to a partially typed directory path. */
+export interface DirListing {
+  /** Dir is the directory whose entries are listed. */
+  dir: string
+  /** DirRepo is set when Dir itself is a git work tree. */
+  dirRepo: boolean
+  entries: DirEntry[]
+}
+
+/** OK answers a request that has nothing else to say. */
+export interface OK {
+  ok: boolean
+}
+
+/**
+ * FileStatus describes one changed path in the working copy. A path can be
+ * both staged and unstaged when the index and the work tree each differ.
+ */
 export interface FileStatus {
   path: string
   origPath?: string
-  /** Change recorded in the index, relative to HEAD. */
+  /** Staged is the change recorded in the index relative to HEAD. */
   staged?: ChangeKind
-  /** Change in the work tree, relative to the index. */
+  /** Unstaged is the change in the work tree relative to the index. */
   unstaged?: ChangeKind
   conflict?: boolean
 }
 
-export type RepoState = '' | 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'bisect'
-
+/** Status is the state of the working copy. */
 export interface Status {
   branch: string
   head: string
@@ -33,40 +75,58 @@ export interface Status {
   upstream: string
   ahead: number
   behind: number
+  /**
+   * State names an operation that is in progress: merge, rebase,
+   * cherry-pick, revert or bisect.
+   */
   state: RepoState
   files: FileStatus[]
   truncated?: boolean
+  /** LastFetch is when FETCH_HEAD was last written, in unix seconds. */
   lastFetch: number
+  /**
+   * RefsHash changes whenever any ref or HEAD moves; the browser uses it
+   * to know when history needs reloading.
+   */
   refsHash: string
 }
 
+/** Branch is a local branch. */
 export interface Branch {
   name: string
   hash: string
   upstream?: string
   ahead: number
   behind: number
+  /** Gone is set when the configured upstream no longer exists. */
   gone?: boolean
   current?: boolean
+  /** Merged is set when the branch is fully contained in the default branch. */
   merged?: boolean
   date: number
   subject: string
 }
 
+/** RemoteBranch is a remote-tracking branch such as origin/main. */
 export interface RemoteBranch {
+  /** Name is the short ref name including the remote, e.g. "origin/main". */
   name: string
+  /** Branch is the name on the remote, e.g. "main". */
   branch: string
   hash: string
   date: number
   subject: string
 }
 
+/** Remote is a configured remote and its tracking branches. */
 export interface Remote {
   name: string
+  /** URL is the fetch URL in display form: no scheme and no credentials. */
   url: string
   branches: RemoteBranch[]
 }
 
+/** Tag is a tag; Hash is the commit it resolves to. */
 export interface Tag {
   name: string
   hash: string
@@ -74,6 +134,7 @@ export interface Tag {
   subject: string
 }
 
+/** Stash is one entry of the stash list. */
 export interface Stash {
   index: number
   ref: string
@@ -82,8 +143,11 @@ export interface Stash {
   date: number
 }
 
+/** Refs lists everything the sidebar shows. */
 export interface Refs {
+  /** Head is the commit HEAD points at, empty in a fresh repository. */
   head: string
+  /** DefaultBranch is the trunk: the remote's default branch when known. */
   defaultBranch: string
   branches: Branch[]
   remotes: Remote[]
@@ -91,23 +155,30 @@ export interface Refs {
   stashes: Stash[]
 }
 
+/** Ref is a decoration on a commit. */
 export interface Ref {
   name: string
-  type: 'head' | 'remote' | 'tag'
+  /** Type is "head" (local branch), "remote" or "tag". */
+  type: RefType
+  /** Current marks the branch HEAD is attached to. */
   current?: boolean
 }
 
+/** Commit is one row of history. */
 export interface Commit {
   hash: string
   parents: string[]
   author: string
   email: string
+  /** Date is the author date in unix seconds. */
   date: number
   subject: string
   refs?: Ref[]
+  /** Head is set on the commit HEAD points at. */
   head?: boolean
 }
 
+/** FileChange is one file touched by a commit. */
 export interface FileChange {
   path: string
   oldPath?: string
@@ -117,6 +188,7 @@ export interface FileChange {
   binary?: boolean
 }
 
+/** CommitDetail is everything the commit panel shows. */
 export interface CommitDetail extends Commit {
   body: string
   committer: string
@@ -127,14 +199,16 @@ export interface CommitDetail extends Commit {
   deletions: number
 }
 
+/** DiffLine is one line of a hunk. Kind is "ctx", "add" or "del". */
 export interface DiffLine {
-  kind: 'ctx' | 'add' | 'del'
+  kind: DiffLineKind
   old?: number
   new?: number
   text: string
   noEol?: boolean
 }
 
+/** DiffHunk is a contiguous block of changes with its context. */
 export interface DiffHunk {
   oldStart: number
   oldLines: number
@@ -144,6 +218,7 @@ export interface DiffHunk {
   lines: DiffLine[]
 }
 
+/** FileDiff is the parsed diff of a single file. */
 export interface FileDiff {
   path: string
   oldPath?: string
@@ -153,27 +228,25 @@ export interface FileDiff {
   deletions: number
   hunks: DiffHunk[]
   truncated?: boolean
+  /**
+   * NewTotal is the number of lines in the new version of the file, or 0
+   * when unknown. It lets the viewer say how many lines follow the last
+   * hunk.
+   */
   newTotal?: number
 }
 
-export interface DirEntry {
-  name: string
-  path: string
-  repo: boolean
-}
-
-export interface DirListing {
-  dir: string
-  dirRepo: boolean
-  entries: DirEntry[]
-}
-
+/** ActionResult is the answer to an action that succeeded. */
 export interface ActionResult {
   ok: boolean
+  /** Output is what git printed, for actions whose output is worth showing. */
   output: string
 }
 
-/** Which diff to load: a file in a commit, or a file in the working copy. */
-export type DiffTarget =
-  | { commit: string; path: string; oldPath?: string }
-  | { scope: 'staged' | 'unstaged'; path: string; oldPath?: string }
+/** ErrorResponse is the body of every response with an error status. */
+export interface ErrorResponse {
+  /** Error explains the failure; for a git failure it is git's own message. */
+  error: string
+  /** Code is set on failures the client may want to handle specially. */
+  code?: ErrorCode
+}

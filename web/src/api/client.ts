@@ -2,23 +2,33 @@ import type {
   ActionResult,
   Commit,
   CommitDetail,
-  DiffTarget,
   DirListing,
+  ErrorCode,
+  ErrorResponse,
   FileDiff,
   Meta,
+  OK,
   Refs,
   RepoInfo,
   Status,
 } from './types'
 import type { ActionBodies, ActionName } from './actions'
 
+/** Which diff to load: a file in a commit, or a file in the working copy. */
+export type DiffTarget =
+  | { commit: string; path: string; oldPath?: string }
+  | { scope: 'staged' | 'unstaged'; path: string; oldPath?: string }
+
 export class ApiError extends Error {
   status: number
+  /** Set when the server classified the failure; see ErrorCode. */
+  code?: ErrorCode
 
-  constructor(status: number, message: string) {
+  constructor(status: number, message: string, code?: ErrorCode) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.code = code
   }
 }
 
@@ -35,9 +45,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
     window.location.reload()
     throw new ApiError(401, 'Signed out')
   }
-  const data = await res.json().catch(() => null)
+  const data: unknown = await res.json().catch(() => null)
   if (!res.ok) {
-    throw new ApiError(res.status, data?.error ?? `Request failed (${res.status})`)
+    const err = (data ?? {}) as Partial<ErrorResponse>
+    throw new ApiError(res.status, err.error ?? `Request failed (${res.status})`, err.code)
   }
   return data as T
 }
@@ -64,7 +75,7 @@ export interface LogParams {
 export const api = {
   meta: () => request<Meta>('/meta'),
   addRepo: (path: string) => request<RepoInfo>('/repos', post({ path })),
-  removeRepo: (repo: string) => request<{ ok: boolean }>(repoPath(repo, ''), { method: 'DELETE' }),
+  removeRepo: (repo: string) => request<OK>(repoPath(repo, ''), { method: 'DELETE' }),
   dirs: (path: string, signal?: AbortSignal) =>
     request<DirListing>('/fs?path=' + encodeURIComponent(path), { signal }),
 
