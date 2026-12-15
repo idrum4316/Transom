@@ -1,7 +1,14 @@
 import { Dialog, VisuallyHidden } from 'radix-ui'
 import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
-import { useActions } from '../actions'
+import {
+  branchCommands as bc,
+  commitCommands as cc,
+  repoCommands as rc,
+  useRepoCtx,
+  type Command,
+  type CommitCtx,
+} from '../commands'
 import { useColorOf, useCommitColors, useHeadColor } from '../lanes'
 import { sortBranches, tint } from '../lib/colors'
 import { relativeDate, shortHash, splitPath } from '../lib/format'
@@ -95,7 +102,7 @@ function PaletteBody({ initial }: { initial: string }) {
   const headColor = useHeadColor()
   const commitColors = useCommitColors()
   const recent = useRecentCommits()
-  const actions = useActions()
+  const repo = useRepoCtx()
   const links = useRepoLinks()
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -106,7 +113,6 @@ function PaletteBody({ initial }: { initial: string }) {
   const searchText = useDebounced(query, 160)
 
   const selectedHash = params.get('commit') ?? status?.head ?? ''
-  const branch = status?.branch ?? ''
 
   const found = usePaletteSearch(searchText, searchText.length >= 2 && (!mode || mode.group === 'Commits'))
 
@@ -117,6 +123,16 @@ function PaletteBody({ initial }: { initial: string }) {
     (selectedCommit.isPlaceholderData ? undefined : selectedCommit.data?.subject) ??
     recent?.find((c) => c.hash === selectedHash)?.subject ??
     shortHash(selectedHash)
+  const selectedIsHead =
+    (selectedCommit.isPlaceholderData ? undefined : selectedCommit.data?.head) ?? selectedHash === repo.head
+  // The commit that commit commands act on, if any.
+  const selected = useMemo(
+    (): CommitCtx | undefined =>
+      selectedHash && selectedHash !== 'wip'
+        ? { ...repo, hash: selectedHash, subject: selectedSubject, isHead: selectedIsHead }
+        : undefined,
+    [repo, selectedHash, selectedSubject, selectedIsHead],
+  )
 
   // True once the server's answer for exactly this query has arrived. Until
   // then commits are matched locally, like everything else.
@@ -152,8 +168,9 @@ function PaletteBody({ initial }: { initial: string }) {
         ),
         trailing: !b.current && sync ? <span className="mono text-xs text-muted">{sync}</span> : undefined,
         run: ({ newTab }) => {
-          if (newTab || b.current) open(links.history(b.hash), newTab)
-          else void actions.checkoutBranch(b.name)
+          const ctx = { ...repo, name: b.name, local: b }
+          if (newTab || !bc.checkout.enabled(ctx)) open(links.history(b.hash), newTab)
+          else bc.checkout.run(ctx)
         },
       })
     }
@@ -178,14 +195,15 @@ function PaletteBody({ initial }: { initial: string }) {
           trailing: <span className="text-xs text-muted">remote</span>,
           run: ({ newTab }) => {
             if (newTab) open(links.history(b.hash), true)
-            else void actions.checkoutRemote(b.name)
+            else bc.checkout.run({ ...repo, name: b.name })
           },
         })
       }
     }
 
-    // Commands
-    const command = (id: string, icon: IconName, text: string, run: () => void, render?: (q: string) => ReactNode) =>
+    // Commands: those that apply here, from the registry, and a few that
+    // only make sense in the palette.
+    const item = (id: string, icon: IconName, text: string, run: () => void, render?: (q: string) => ReactNode) =>
       list.push({
         id: `c:${id}`,
         group: 'Commands',
@@ -198,58 +216,48 @@ function PaletteBody({ initial }: { initial: string }) {
         ),
         run,
       })
-    const short = shortHash(selectedHash)
-    const onto = branch || 'HEAD'
+    const command = <C,>(cmd: Command<C>, ctx: C, render?: (q: string) => ReactNode) => {
+      if (cmd.enabled(ctx)) item(cmd.id, cmd.icon, (cmd.title ?? cmd.label)(ctx), () => cmd.run(ctx), render)
+    }
 
-    if (status?.state) {
-      command('continue', 'check', `Continue ${status.state}`, () => actions.resolve('continue', status.state))
-      command('abort', 'x', `Abort ${status.state}`, () => actions.resolve('abort', status.state))
+    command(rc.continue, repo)
+    command(rc.abort, repo)
+    command(rc.fetch, repo)
+    command(rc.pull, repo)
+    command(rc.push, repo)
+    item('checkout-branch', 'branch', 'Checkout branch…', () => setInput('@'))
+    command(rc.createBranch, repo)
+    item('commit', 'edit', 'Commit changes…', () => navigate(links.changes()))
+    command(rc.stageAll, repo)
+    command(rc.unstageAll, repo)
+    command(rc.stash, repo)
+    command(rc.popLatestStash, repo)
+    if (selected) {
+      const short = shortHash(selected.hash)
+      const onto = selected.branch || 'HEAD'
+      command(cc.checkout, selected)
+      command(cc.cherryPick, selected, (q) => (
+        <>
+          <Highlight text="Cherry-pick " query={q} />
+          <span className="mono text-[12.5px]" style={{ color: headColor }}>
+            {short}
+          </span>{' '}
+          <Highlight text={`onto ${onto}…`} query={q} />
+        </>
+      ))
+      command(cc.revert, selected)
+      command(cc.createBranch, selected)
+      command(cc.reset, selected)
+      command(cc.copyHash, selected)
     }
-    command('fetch', 'fetch', 'Fetch all remotes', () => void actions.fetch())
-    command('pull', 'pull', 'Pull', () => void actions.pull())
-    command('push', 'push', status?.upstream ? 'Push' : 'Publish branch', () => void actions.push())
-    command('checkout-branch', 'branch', 'Checkout branch…', () => setInput('@'))
-    command('new-branch', 'plus', 'Create branch…', () => actions.createBranch())
-    command('commit', 'edit', 'Commit changes…', () => navigate(links.changes()))
-    command('stage-all', 'plus', 'Stage all changes', () => void actions.stageAll())
-    command('unstage-all', 'minus', 'Unstage all changes', () => void actions.unstageAll())
-    command('stash', 'stash', 'Stash changes…', () => actions.stash())
-    if (refs?.stashes[0]) {
-      const latest = refs.stashes[0]
-      command('stash-pop', 'stash', 'Pop latest stash', () => void actions.stashPop(latest))
-    }
-    if (selectedHash && selectedHash !== 'wip') {
-      command('checkout-commit', 'commit', `Checkout commit ${short} (detached HEAD)`, () =>
-        void actions.checkoutCommit(selectedHash),
-      )
-      command(
-        'cherry-pick',
-        'cherry',
-        `Cherry-pick ${short} onto ${onto}…`,
-        () => actions.cherryPick(selectedHash, selectedSubject),
-        (q) => (
-          <>
-            <Highlight text="Cherry-pick " query={q} />
-            <span className="mono text-[12.5px]" style={{ color: headColor }}>
-              {short}
-            </span>{' '}
-            <Highlight text={`onto ${onto}…`} query={q} />
-          </>
-        ),
-      )
-      command('revert', 'undo', `Revert ${short}…`, () => actions.revert(selectedHash, selectedSubject))
-      command('branch-here', 'plus', `Create branch at ${short}…`, () => actions.createBranch(selectedHash, short))
-      command('reset', 'reset', `Reset ${onto} to ${short}…`, () => actions.reset(selectedHash, selectedSubject))
-      command('copy-hash', 'copy', `Copy hash of ${short}`, () => void actions.copy(selectedHash, 'commit hash'))
-    }
-    command('pull-rebase', 'pull', 'Pull with rebase', () => void actions.pull('rebase'))
-    command('pull-ff', 'pull', 'Pull, fast-forward only', () => void actions.pull('ff-only'))
-    command('force-push', 'push', 'Force push (with lease)…', () => actions.forcePush())
-    command('history', 'branch', 'Go to history', () => navigate(links.history()))
-    command('changes', 'edit', 'Go to working copy', () => navigate(links.changes()))
-    command('open-repo', 'folder', 'Open repository…', () => openDialog({ type: 'open-repo' }))
+    command(rc.pullRebase, repo)
+    command(rc.pullFastForward, repo)
+    command(rc.forcePush, repo)
+    item('history', 'branch', 'Go to history', () => navigate(links.history()))
+    item('changes', 'edit', 'Go to working copy', () => navigate(links.changes()))
+    item('open-repo', 'folder', 'Open repository…', () => openDialog({ type: 'open-repo' }))
     for (const theme of ['gray', 'dark', 'light'] satisfies Theme[]) {
-      command(`theme-${theme}`, 'theme', `Theme: ${theme[0].toUpperCase()}${theme.slice(1)}`, () => setPrefs({ theme }))
+      item(`theme-${theme}`, 'theme', `Theme: ${theme[0].toUpperCase()}${theme.slice(1)}`, () => setPrefs({ theme }))
     }
 
     // Commits: server-side search once there is a query, otherwise the most
@@ -284,7 +292,7 @@ function PaletteBody({ initial }: { initial: string }) {
       })
     }
     return list
-  }, [refs, status, colorOf, headColor, commitColors, recent, actions, links, navigate, selectedHash, selectedSubject, branch, fromServer, found.data, openDialog])
+  }, [refs, repo, selected, colorOf, headColor, commitColors, recent, links, navigate, fromServer, found.data, openDialog])
 
   // Filter, rank within each group, and cap groups unless a mode narrows to one.
   const visible = useMemo(() => {

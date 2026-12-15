@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import { useActions } from '../actions'
 import type { Branch, RemoteBranch, Stash, Tag } from '../api/types'
+import { branchCommands as bc, menuEntries, runIfEnabled, stashCommands as sc, tagCommands as tc, useRepoCtx } from '../commands'
 import { sortBranches, tint } from '../lib/colors'
 import { plural, shortAge, shortDate } from '../lib/format'
 import { useColorOf } from '../lanes'
@@ -29,76 +29,42 @@ export function Sidebar({ selected }: { selected?: string }) {
   const refs = useRefs()
   const colorOf = useColorOf()
   const links = useRepoLinks()
-  const actions = useActions()
+  const repo = useRepoCtx()
   const navigate = useNavigate()
   const [openRemotes, setOpenRemotes] = useState<Record<string, boolean>>({})
   const [allTags, setAllTags] = useState(false)
   const [allBranches, setAllBranches] = useState(false)
 
   const changes = status?.files.length ?? 0
-  const current = status?.branch ?? ''
   const show = (hash: string) => navigate(links.history(hash))
 
-  const branchMenu = (b: Branch) => (): MenuEntry[] => [
-    {
-      label: 'Check out',
-      icon: 'check',
-      disabled: b.current,
-      onSelect: () => actions.checkoutBranch(b.name),
-    },
-    'separator',
-    {
-      label: `Merge into ${current || 'HEAD'}`,
-      icon: 'merge',
-      disabled: b.current,
-      onSelect: () => actions.merge(b.name),
-    },
-    {
-      label: `Rebase ${current || 'HEAD'} onto this`,
-      icon: 'branch',
-      disabled: b.current || !current,
-      onSelect: () => actions.rebase(b.name),
-    },
-    { label: 'New branch from here…', icon: 'plus', onSelect: () => actions.createBranch(b.name, b.name) },
-    'separator',
-    { label: 'Copy branch name', icon: 'copy', onSelect: () => actions.copy(b.name, 'branch name') },
-    {
-      label: 'Delete branch…',
-      icon: 'trash',
-      danger: true,
-      disabled: b.current,
-      onSelect: () => actions.deleteBranch(b),
-    },
-  ]
+  const branchMenu = (b: Branch) => (): MenuEntry[] =>
+    menuEntries({ ...repo, name: b.name, local: b }, [
+      bc.checkout,
+      'separator',
+      bc.merge,
+      bc.rebase,
+      bc.createBranch,
+      'separator',
+      bc.copyName,
+      bc.delete,
+    ])
 
-  const remoteMenu = (b: RemoteBranch) => (): MenuEntry[] => [
-    { label: 'Check out as local branch', icon: 'check', onSelect: () => actions.checkoutRemote(b.name) },
-    { label: `Merge into ${current || 'HEAD'}`, icon: 'merge', onSelect: () => actions.merge(b.name) },
-    {
-      label: `Rebase ${current || 'HEAD'} onto this`,
-      icon: 'branch',
-      disabled: !current,
-      onSelect: () => actions.rebase(b.name),
-    },
-    'separator',
-    { label: 'Copy branch name', icon: 'copy', onSelect: () => actions.copy(b.name, 'branch name') },
-  ]
+  const remoteMenu = (b: RemoteBranch) => (): MenuEntry[] =>
+    menuEntries({ ...repo, name: b.name }, [bc.checkout, bc.merge, bc.rebase, 'separator', bc.copyName])
 
-  const tagMenu = (t: Tag) => (): MenuEntry[] => [
-    { label: 'Check out (detached HEAD)', icon: 'commit', onSelect: () => actions.checkoutCommit(t.name, t.name) },
-    { label: 'New branch from here…', icon: 'plus', onSelect: () => actions.createBranch(t.name, t.name) },
-    'separator',
-    { label: 'Copy tag name', icon: 'copy', onSelect: () => actions.copy(t.name, 'tag name') },
-    { label: 'Delete tag…', icon: 'trash', danger: true, onSelect: () => actions.deleteTag(t.name) },
-  ]
+  const tagMenu = (t: Tag) => (): MenuEntry[] =>
+    menuEntries({ ...repo, tag: t }, [tc.checkout, tc.createBranch, 'separator', tc.copyName, tc.delete])
 
-  const stashMenu = (s: Stash) => (): MenuEntry[] => [
-    { label: 'Apply', icon: 'check', onSelect: () => actions.stashApply(s) },
-    { label: 'Pop (apply and drop)', icon: 'pull', onSelect: () => actions.stashPop(s) },
-    { label: 'View changes', icon: 'file', onSelect: () => navigate(links.diff(s.hash)) },
-    'separator',
-    { label: 'Drop…', icon: 'trash', danger: true, onSelect: () => actions.stashDrop(s) },
-  ]
+  const stashMenu = (s: Stash) => (): MenuEntry[] => {
+    const ctx = { ...repo, stash: s }
+    return [
+      ...menuEntries(ctx, [sc.apply, sc.pop]),
+      { label: 'View changes', icon: 'file', onSelect: () => navigate(links.diff(s.hash)) },
+      'separator',
+      ...menuEntries(ctx, [sc.drop]),
+    ]
+  }
 
   // In display order, with the checked-out branch always within the first few
   // so a long list can be cut short without hiding it.
@@ -143,7 +109,7 @@ export function Sidebar({ selected }: { selected?: string }) {
                 }}
                 title={`${b.name}\nDouble-click to check out`}
                 onClick={() => show(b.hash)}
-                onDoubleClick={() => !b.current && actions.checkoutBranch(b.name)}
+                onDoubleClick={() => runIfEnabled(bc.checkout, { ...repo, name: b.name, local: b })}
               >
                 <span
                   className="dot"
@@ -190,7 +156,7 @@ export function Sidebar({ selected }: { selected?: string }) {
                         className="sb pl-9"
                         title={`${b.name}\nDouble-click to check out`}
                         onClick={() => show(b.hash)}
-                        onDoubleClick={() => actions.checkoutRemote(b.name)}
+                        onDoubleClick={() => runIfEnabled(bc.checkout, { ...repo, name: b.name })}
                       >
                         <span className="dot" style={{ background: colorOf(b.name), width: 7, height: 7 }} />
                         <span className="grow mono text-[12.5px]">{b.branch}</span>
