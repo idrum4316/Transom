@@ -123,4 +123,7 @@ scripts/demo-repo.sh    builds the sample repository
 
 The API is small and lives under `/api`: `status`, `refs`, `log`,
 `commits/{rev}`, `diff`, and one `POST /api/repos/{repo}/{action}` per
-operation. `internal/server/server.go` lists them all.
+operation. `internal/server/server.go` lists them all. Fetch, pull and push
+answer `202 Accepted` with a job straight away instead of waiting for git;
+`GET …/jobs/{id}` reports its progress and result, and `DELETE …/jobs/{id}`
+cancels it (see `internal/server/jobs.go`).

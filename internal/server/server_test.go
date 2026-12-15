@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -394,6 +395,24 @@ func TestActionNamesMatchClient(t *testing.T) {
 	for name := range client {
 		if actions[name] == nil {
 			t.Errorf("ActionBodies has %q, which the server does not know", name)
+		}
+	}
+
+	// Both sides must agree on which actions answer with a job.
+	m := regexp.MustCompile(`export const jobActions = \[([^\]]*)\]`).FindStringSubmatch(string(src))
+	if m == nil {
+		t.Fatal("jobActions not found in web/src/api/actions.ts")
+	}
+	clientJobs := map[string]bool{}
+	for _, q := range regexp.MustCompile(`'([a-z-]+)'`).FindAllStringSubmatch(m[1], -1) {
+		clientJobs[q[1]] = true
+	}
+	if !maps.Equal(clientJobs, jobActions) {
+		t.Errorf("jobActions: client has %v, server has %v", clientJobs, jobActions)
+	}
+	for name := range jobActions {
+		if actions[name] == nil {
+			t.Errorf("job action %q is not an action", name)
 		}
 	}
 }

@@ -9,9 +9,10 @@ import {
   useState,
   type ReactNode,
 } from 'react'
-import type { ActionBodies, ActionName } from './api/actions'
+import { isJobAction, type ActionBodies, type ActionName, type JobAction } from './api/actions'
 import { api } from './api/client'
-import type { RepoInfo } from './api/types'
+import { followJob, jobError } from './api/jobs'
+import type { ActionResult, Job, RepoInfo } from './api/types'
 import { CommitColors, CommitColorsContext } from './lanes'
 import { refreshAfter, refreshAfterRefsMoved, useStatus } from './queries'
 import { RepoIdContext, useRepoId } from './repoId'
@@ -54,8 +55,16 @@ interface RepoContextValue {
   repos: RepoInfo[]
   /** Names of actions currently running, for button spinners. */
   busy: Busy
-  /** Runs a mutating action, reports the outcome and refreshes the data. */
+  /**
+   * Runs a mutating action, reports the outcome and refreshes the data.
+   * Network actions run as jobs: this follows the job to its end, and
+   * resolves false if it was cancelled.
+   */
   run: <K extends ActionName>(action: K, body: ActionBodies[K], opts: RunOptions) => Promise<boolean>
+  /** Network operations running in this repository, oldest first, with their progress. */
+  jobs: Job[]
+  /** Asks the server to stop a running job; run reports how it ended. */
+  cancelJob: (id: string) => Promise<void>
   dialog: DialogState | null
   openDialog: (d: DialogState) => void
   closeDialog: () => void
@@ -97,26 +106,113 @@ export function RepoProvider({ repoId, repos, children }: { repoId: string; repo
   // Commit colours belong to one repository; App keys this provider by it.
   const [commitColors] = useState(() => new CommitColors())
 
-  const [busy, setBusy] = useState<Busy>({})
+  const [running, setBusy] = useState<Busy>({})
+  const [jobs, setJobs] = useState<ReadonlyMap<string, Job>>(new Map())
+  // Aborted when this repository is closed, to stop following its jobs.
+  const closed = useRef(new AbortController())
+  useEffect(() => {
+    const c = new AbortController()
+    closed.current = c
+    return () => c.abort()
+  }, [])
+  // Ids of the jobs being followed, so none is followed twice.
+  const following = useRef(new Set<string>())
+
+  /** Follows a job to its end, showing its progress meanwhile. */
+  const follow = useCallback(
+    async (job: Job): Promise<Job> => {
+      const track = (j: Job) =>
+        setJobs((m) => {
+          const next = new Map(m)
+          if (j.state === 'running') next.set(j.id, j)
+          else next.delete(j.id)
+          return next
+        })
+      following.current.add(job.id)
+      track(job)
+      try {
+        const end = await followJob(repoId, job, track, closed.current.signal)
+        track(end)
+        return end
+      } catch (err) {
+        track({ ...job, state: 'failed' })
+        throw err
+      } finally {
+        following.current.delete(job.id)
+      }
+    },
+    [repoId],
+  )
+
   const run = useCallback(
     async <K extends ActionName>(action: K, body: ActionBodies[K], opts: RunOptions) => {
+      const signal = closed.current.signal
       setBusy((b) => ({ ...b, [action]: true }))
       try {
-        const res = await api.action(repoId, action, body)
-        if (opts.ok) toast.success(opts.ok, opts.showOutput ? res.output : undefined)
+        const res: ActionResult | Job = await api.action(repoId, action, body)
+        let output = 'output' in res ? res.output : ''
+        if (isJobAction(action)) {
+          const job = await follow(res as Job)
+          if (job.state === 'canceled') return false
+          if (job.state === 'failed') throw jobError(job)
+          output = job.output
+        }
+        if (opts.ok) toast.success(opts.ok, opts.showOutput ? output : undefined)
         return true
       } catch (err) {
+        if (signal.aborted) return false
         toast.error(opts.fail, err instanceof Error ? err.message : String(err))
         return false
       } finally {
         setBusy((b) => ({ ...b, [action]: false }))
         // Refresh even after a failure: a merge that stopped on conflicts
         // has still changed the working copy.
-        void refreshAfter(qc, repoId, action)
+        if (!signal.aborted) void refreshAfter(qc, repoId, action)
       }
     },
-    [qc, repoId],
+    [qc, repoId, follow],
   )
+
+  // A job started before the page loaded runs on: pick it up, so that it
+  // shows and can be cancelled.
+  useEffect(() => {
+    const signal = closed.current.signal
+    api
+      .jobs(repoId, signal)
+      .then((list) => {
+        for (const job of list) {
+          if (job.state !== 'running' || following.current.has(job.id)) continue
+          const action = job.action as JobAction
+          const label = jobLabels[action] ?? job.action
+          follow(job)
+            .then((end) => {
+              if (end.state === 'done') toast.success(`${label} finished`)
+              if (end.state === 'failed') toast.error(`${label} failed`, jobError(end).message)
+              void refreshAfter(qc, repoId, action)
+            })
+            .catch(() => {})
+        }
+      })
+      .catch(() => {})
+  }, [repoId, follow, qc])
+
+  const cancelJob = useCallback(
+    async (id: string) => {
+      try {
+        await api.cancelJob(repoId, id)
+      } catch (err) {
+        toast.error('Could not cancel', err instanceof Error ? err.message : String(err))
+      }
+    },
+    [repoId],
+  )
+
+  const jobList = useMemo(() => [...jobs.values()], [jobs])
+  const busy = useMemo(() => {
+    const b: Busy = { ...running }
+    for (const job of jobList) b[job.action as ActionName] = true
+    return b
+  }, [running, jobList])
 
   const [dialog, setDialog] = useState<DialogState | null>(null)
   const [palette, setPalette] = useState({ open: false, prefix: '' })
@@ -140,6 +236,8 @@ export function RepoProvider({ repoId, repos, children }: { repoId: string; repo
       repos,
       busy,
       run,
+      jobs: jobList,
+      cancelJob,
       dialog,
       openDialog: setDialog,
       closeDialog,
@@ -149,7 +247,21 @@ export function RepoProvider({ repoId, repos, children }: { repoId: string; repo
       hidden,
       toggleBranch,
     }),
-    [repoId, repos, busy, run, dialog, closeDialog, palette, openPalette, closePalette, hidden, toggleBranch],
+    [
+      repoId,
+      repos,
+      busy,
+      run,
+      jobList,
+      cancelJob,
+      dialog,
+      closeDialog,
+      palette,
+      openPalette,
+      closePalette,
+      hidden,
+      toggleBranch,
+    ],
   )
 
   return (
@@ -163,6 +275,9 @@ export function RepoProvider({ repoId, repos, children }: { repoId: string; repo
     </RepoIdContext.Provider>
   )
 }
+
+/** What each network action is called in messages about its job. */
+export const jobLabels: Record<JobAction, string> = { fetch: 'Fetch', pull: 'Pull', push: 'Push' }
 
 const repoBase = (id: string) => `/r/${encodeURIComponent(id)}`
 

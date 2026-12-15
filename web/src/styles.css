@@ -720,6 +720,26 @@ html[data-theme='light'] {
   .spin {
     animation: spin 0.9s linear infinite;
   }
+
+  /* Progress of a running fetch, pull or push, in the status bar */
+  .job-progress {
+    appearance: none;
+    width: 80px;
+    height: 4px;
+    border: 0;
+    border-radius: 2px;
+    overflow: hidden;
+    background: var(--chip);
+  }
+  .job-progress::-webkit-progress-bar {
+    background: var(--chip);
+  }
+  .job-progress::-webkit-progress-value {
+    background: var(--text);
+  }
+  .job-progress::-moz-progress-bar {
+    background: var(--text);
+  }
 }
 
 @keyframes spin {

@@ -6,13 +6,17 @@ import type {
   ErrorCode,
   ErrorResponse,
   FileDiff,
+  Job,
   Meta,
   OK,
   Refs,
   RepoInfo,
   Status,
 } from './types'
-import type { ActionBodies, ActionName } from './actions'
+import type { ActionBodies, ActionName, JobAction } from './actions'
+
+/** What starting an action answers: a Job for network actions, else the result. */
+export type ActionResponse<K extends ActionName> = K extends JobAction ? Job : ActionResult
 
 /** Which diff to load: a file in a commit, or a file in the working copy. */
 export type DiffTarget =
@@ -113,5 +117,22 @@ export const api = {
   },
 
   action: <K extends ActionName>(repo: string, name: K, body: ActionBodies[K]) =>
-    request<ActionResult>(repoPath(repo, '/' + name), post(body)),
+    request<ActionResponse<K>>(repoPath(repo, '/' + name), post(body)),
+
+  /** The repository's jobs, running and recently finished, oldest first. */
+  jobs: (repo: string, signal?: AbortSignal) => request<Job[]>(repoPath(repo, '/jobs'), { signal }),
+
+  /**
+   * A job's state. Given since, the server waits (for a while) until the
+   * job's version is past it, so following a job needs no polling interval.
+   */
+  job: (repo: string, id: string, since?: number, signal?: AbortSignal) =>
+    request<Job>(
+      repoPath(repo, '/jobs/' + encodeURIComponent(id) + (since === undefined ? '' : `?since=${since}`)),
+      { signal },
+    ),
+
+  /** Cancels a job; answers once git has stopped, or with the job still running if it is slow to. */
+  cancelJob: (repo: string, id: string) =>
+    request<Job>(repoPath(repo, '/jobs/' + encodeURIComponent(id)), { method: 'DELETE' }),
 }

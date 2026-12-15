@@ -22,12 +22,12 @@ describe('ApiError', () => {
   })
 
   it('carries the code the server sends', async () => {
-    const body: ErrorResponse = { error: '! [rejected] main -> main (fetch first)', code: 'push-rejected' }
+    const body: ErrorResponse = { error: "error: the branch 'side' is not fully merged", code: 'branch-not-merged' }
     respond(422, body)
-    const err = await failure(api.action('repo', 'push', {}))
+    const err = await failure(api.action('repo', 'branch-delete', { name: 'side' }))
     expect(err.status).toBe(422)
     expect(err.message).toBe(body.error)
-    expect(err.code).toBe('push-rejected')
+    expect(err.code).toBe('branch-not-merged')
   })
 
   it('has no code when the server sends none', async () => {

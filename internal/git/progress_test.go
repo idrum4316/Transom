@@ -58,9 +58,9 @@ func TestProgressWriter(t *testing.T) {
 func TestProgressPercent(t *testing.T) {
 	for line, want := range map[string]int{
 		"Receiving objects:  45% (450/1000), 1.20 MiB | 2.00 MiB/s": 45,
-		"remote: Counting objects: 100% (5/5), done.":                100,
-		"Enumerating objects: 5, done.":                              -1,
-		"Moved 50% of the way":                                       -1,
+		"remote: Counting objects: 100% (5/5), done.":               100,
+		"Enumerating objects: 5, done.":                             -1,
+		"Moved 50% of the way":                                      -1,
 	} {
 		got, ok := ProgressPercent(line)
 		if !ok {
