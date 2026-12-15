@@ -4,6 +4,11 @@ import type { Job } from './types'
 /** How often, and how long apart, following a job retries when the server can't be reached. */
 const RETRIES = 5
 const RETRY_MS = 1000
+/**
+ * Least time between asking for news of a running job. git redraws a meter
+ * many times a second, and the server answers as soon as anything changes.
+ */
+const UPDATE_MS = 200
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -30,6 +35,7 @@ export async function followJob(
       continue
     }
     onUpdate(job)
+    if (job.state === 'running') await sleep(UPDATE_MS)
   }
   return job
 }
