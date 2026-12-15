@@ -12,8 +12,7 @@ import { useRepo, useRepoLinks } from '../repo'
 import { useRepoId } from '../repoId'
 import { DiffPane, Side } from './DiffView'
 import { FileIcon, FilePath, KindChip } from './FileRow'
-import { lastVisit } from './history/lastSearch'
-import { WIP } from './history/useHistoryRows'
+import { lastVisit, returnTo } from './history/lastSearch'
 import { Icon, type IconName } from './Icon'
 import { WithContextMenu, type MenuEntry } from './Menu'
 
@@ -164,11 +163,8 @@ export function ChangesScreen() {
   const go = (e: Entry) => navigate(links.changes(e.file.path, e.staged), { replace: true })
 
   // Back to the history as it was left, which puts the list back where it was.
-  // Once everything is committed the working copy row is gone, so show HEAD.
-  const visit = lastVisit(repoId)
-  const back = visit
-    ? links.history(visit.selected === WIP && files.length === 0 ? undefined : visit.selected, visit.q)
-    : links.history()
+  const ret = returnTo(lastVisit(repoId), { head: status?.head ?? '', clean: files.length === 0 })
+  const back = links.history(ret.commit, ret.q)
 
   const active = useRef<HTMLDivElement>(null)
   useEffect(() => {
