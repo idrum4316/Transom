@@ -101,6 +101,18 @@ index 1111..2222 100644
 			"diff --git a/n b/n\nnew file mode 100755\n--- /dev/null\n+++ b/n\n@@ -0,0 +1,1 @@\n+y\n",
 		},
 		{
+			"discarding some lines of an untracked file edits it in place",
+			parseRawDiff([]byte("diff --git a/n b/n\nnew file mode 100644\nindex 0000..3333\n--- /dev/null\n+++ b/n\n@@ -0,0 +1,3 @@\n+x\n+y\n+z\n")),
+			"n", Lines{New: []int{2}}, true,
+			"diff --git a/n b/n\n--- a/n\n+++ b/n\n@@ -1,2 +1,3 @@\n x\n+y\n z\n",
+		},
+		{
+			"discarding every line of an untracked file deletes it",
+			parseRawDiff([]byte("diff --git a/n b/n\nnew file mode 100644\nindex 0000..3333\n--- /dev/null\n+++ b/n\n@@ -0,0 +1,2 @@\n+x\n+y\n")),
+			"n", Lines{New: []int{1, 2}}, true,
+			"diff --git a/n b/n\nnew file mode 100644\n--- /dev/null\n+++ b/n\n@@ -0,0 +1,2 @@\n+x\n+y\n",
+		},
+		{
 			"every line of a deleted file",
 			parseRawDiff([]byte("diff --git a/n b/n\ndeleted file mode 100644\nindex 3333..0000\n--- a/n\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-x\n-y\n")),
 			"n", Lines{Old: []int{1, 2}}, false,
@@ -291,6 +303,170 @@ func TestUnstageLines(t *testing.T) {
 	}
 }
 
+// file is the work tree's copy of name; ok is false when there is none.
+func (tr *testRepo) file(name string) (content string, ok bool) {
+	tr.t.Helper()
+	b, err := os.ReadFile(filepath.Join(tr.Path, name))
+	if err != nil {
+		return "", false
+	}
+	return string(b), true
+}
+
+func TestDiscardLines(t *testing.T) {
+	r := newTestRepo(t)
+	r.write("f.txt", "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n")
+	r.commit("base")
+	// A staged change is what the work tree goes back to, and stays staged.
+	r.write("f.txt", "one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n")
+	r.git("add", "f.txt")
+	staged := "one\nTWO\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n"
+	r.write("f.txt", "ONE\nTWO\nthree\nfour\nfive\nsix\nseven\neight\nnine\nTEN\neleven\n")
+
+	d := r.diffOf("unstaged", "f.txt")
+	if len(d.Hunks) != 2 {
+		t.Fatalf("want two hunks, got %+v", d.Hunks)
+	}
+	if err := r.DiscardLines(ctx, "f.txt", d.Version, pick(d, "ten", "TEN", "eleven")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.file("f.txt"); got != "ONE\nTWO\nthree\nfour\nfive\nsix\nseven\neight\nnine\nten\n" {
+		t.Errorf("after discarding the second hunk, work tree = %q", got)
+	}
+	// Only the deletion of "one": it comes back, and "ONE" stays.
+	d = r.diffOf("unstaged", "f.txt")
+	if err := r.DiscardLines(ctx, "f.txt", d.Version, pick(d, "one")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.file("f.txt"); !strings.HasPrefix(got, "one\nONE\nTWO\n") {
+		t.Errorf("after discarding a deletion, work tree = %q", got)
+	}
+	d = r.diffOf("unstaged", "f.txt")
+	if err := r.DiscardLines(ctx, "f.txt", d.Version, pick(d, "ONE")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.file("f.txt"); got != staged {
+		t.Errorf("after discarding every change, work tree = %q, want %q", got, staged)
+	}
+	if got, _ := r.blob(":f.txt"); got != staged {
+		t.Errorf("discarding changed the index: %q", got)
+	}
+
+	// An untracked file loses the chosen lines and keeps its mode; losing
+	// every line deletes it.
+	r.write("new file.sh", "#!/bin/sh\necho one\necho two\n")
+	if err := os.Chmod(filepath.Join(r.Path, "new file.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d = r.diffOf("unstaged", "new file.sh")
+	if err := r.DiscardLines(ctx, "new file.sh", d.Version, pick(d, "echo one")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.file("new file.sh"); got != "#!/bin/sh\necho two\n" {
+		t.Errorf("partly discarded new file = %q", got)
+	}
+	if fi, err := os.Stat(filepath.Join(r.Path, "new file.sh")); err != nil || fi.Mode()&0o100 == 0 {
+		t.Errorf("not executable after a partial discard: %v", err)
+	}
+	if _, ok := r.blob(":new file.sh"); ok {
+		t.Error("discarding lines of an untracked file added it to the index")
+	}
+	d = r.diffOf("unstaged", "new file.sh")
+	if err := r.DiscardLines(ctx, "new file.sh", d.Version, pick(d, "#!/bin/sh", "echo two")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := r.file("new file.sh"); ok {
+		t.Error("discarding every line of an untracked file left it in place")
+	}
+
+	// A file added with git add -N is new in the diff too, but has an index
+	// entry: discarding some lines keeps it, and discarding the rest deletes
+	// the file and the entry both.
+	r.write("intent.txt", "one\ntwo\nthree\n")
+	r.git("add", "-N", "intent.txt")
+	d = r.diffOf("unstaged", "intent.txt")
+	if err := r.DiscardLines(ctx, "intent.txt", d.Version, pick(d, "two")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.file("intent.txt"); got != "one\nthree\n" {
+		t.Errorf("partly discarded intent-to-add file = %q", got)
+	}
+	if got := r.git("status", "--porcelain", "--", "intent.txt"); got != "A intent.txt" {
+		t.Errorf("after a partial discard, status = %q, want it still intent-to-add", got)
+	}
+	d = r.diffOf("unstaged", "intent.txt")
+	if err := r.DiscardLines(ctx, "intent.txt", d.Version, pick(d, "one", "three")); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := r.file("intent.txt"); ok {
+		t.Error("discarding every line of an intent-to-add file left it in place")
+	}
+	if got := r.git("status", "--porcelain", "--", "intent.txt"); got != "" {
+		t.Errorf("after discarding every line of an intent-to-add file, status = %q", got)
+	}
+
+	// A file deleted from the work tree comes back with the lines whose
+	// deletion is discarded, in its own mode.
+	r.write("gone.sh", "a\nb\nc\n")
+	if err := os.Chmod(filepath.Join(r.Path, "gone.sh"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r.commit("gone")
+	if err := os.Remove(filepath.Join(r.Path, "gone.sh")); err != nil {
+		t.Fatal(err)
+	}
+	d = r.diffOf("unstaged", "gone.sh")
+	if err := r.DiscardLines(ctx, "gone.sh", d.Version, pick(d, "b")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.file("gone.sh"); got != "b\n" {
+		t.Errorf("partly discarded deletion = %q", got)
+	}
+	if fi, err := os.Stat(filepath.Join(r.Path, "gone.sh")); err != nil || fi.Mode()&0o100 == 0 {
+		t.Errorf("the file put back is not executable: %v", err)
+	}
+	d = r.diffOf("unstaged", "gone.sh")
+	if err := r.DiscardLines(ctx, "gone.sh", d.Version, pick(d, "a", "c")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.file("gone.sh"); got != "a\nb\nc\n" {
+		t.Errorf("fully discarded deletion = %q", got)
+	}
+
+	// A path git quotes in patches, in a folder.
+	r.write("sub/tab\there \"q\".txt", "x\n")
+	r.commit("odd name")
+	r.write("sub/tab\there \"q\".txt", "x\ny\n")
+	d = r.diffOf("unstaged", "sub/tab\there \"q\".txt")
+	if err := r.DiscardLines(ctx, "sub/tab\there \"q\".txt", d.Version, pick(d, "y")); err != nil {
+		t.Fatalf("odd name: %v", err)
+	}
+	if got, _ := r.file("sub/tab\there \"q\".txt"); got != "x\n" {
+		t.Errorf("odd name = %q", got)
+	}
+}
+
+// With core.autocrlf, the work tree has CRLF lines while the index and the
+// diff have LF ones. A discard has to match the file as git sees it and
+// write it back in the work tree's form, as git checkout -p does.
+func TestDiscardLinesLineEndings(t *testing.T) {
+	r := newTestRepo(t)
+	r.git("config", "core.autocrlf", "true")
+	r.write("f.txt", "a\r\nb\r\nc\r\n")
+	r.commit("base")
+	if got, _ := r.blob(":f.txt"); got != "a\nb\nc\n" {
+		t.Fatalf("index = %q, want LF lines", got)
+	}
+	r.write("f.txt", "A\r\nb\r\nC\r\n")
+	d := r.diffOf("unstaged", "f.txt")
+	if err := r.DiscardLines(ctx, "f.txt", d.Version, pick(d, "a", "A")); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := r.file("f.txt"); got != "a\r\nb\r\nC\r\n" {
+		t.Errorf("work tree = %q", got)
+	}
+}
+
 func TestStageLinesEndOfFile(t *testing.T) {
 	r := newTestRepo(t)
 	// The last line gains a newline and a line follows it. Staging only the
@@ -401,6 +577,29 @@ func TestStageLinesRefusals(t *testing.T) {
 	if err := r.StageLines(ctx, "bin.dat", b.Version, Lines{New: []int{1}}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("binary: err = %v", err)
 	}
+	if err := r.DiscardLines(ctx, "bin.dat", b.Version, Lines{New: []int{1}}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("discarding binary: err = %v", err)
+	}
+}
+
+func TestDiscardLinesRefusals(t *testing.T) {
+	r := newTestRepo(t)
+	r.write("f.txt", "one\ntwo\n")
+	r.commit("base")
+	r.write("f.txt", "one\nTWO\n")
+	d := r.diffOf("unstaged", "f.txt")
+
+	if err := r.DiscardLines(ctx, "f.txt", d.Version, Lines{New: []int{1}}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("unchanged line chosen: err = %v", err)
+	}
+	// The file changes after its diff was loaded: nothing is thrown away.
+	r.write("f.txt", "zero\none\nTWO\n")
+	if err := r.DiscardLines(ctx, "f.txt", d.Version, pick(d, "TWO")); !errors.Is(err, ErrStale) {
+		t.Errorf("stale: err = %v", err)
+	}
+	if got, _ := r.file("f.txt"); got != "zero\none\nTWO\n" {
+		t.Errorf("a stale request changed the work tree: %q", got)
+	}
 }
 
 func TestStageLinesConflict(t *testing.T) {
@@ -420,11 +619,15 @@ func TestStageLinesConflict(t *testing.T) {
 	if err := r.StageLines(ctx, "f.txt", d.Version, Lines{New: []int{1}}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("conflicted file: err = %v", err)
 	}
+	if err := r.DiscardLines(ctx, "f.txt", d.Version, Lines{New: []int{1}}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("discarding in a conflicted file: err = %v", err)
+	}
 }
 
-// TestPartialStagingAgreesWithModel stages and unstages random picks of
-// random changes, and checks the index against what taking just those
-// changes should give, worked out line by line from the two versions.
+// TestPartialStagingAgreesWithModel stages, unstages and discards random
+// picks of random changes, and checks the index (or the work tree) against
+// what taking just those changes should give, worked out line by line from
+// the two versions.
 func TestPartialStagingAgreesWithModel(t *testing.T) {
 	r := newTestRepo(t)
 	rng := rand.New(rand.NewPCG(7, 42))
@@ -433,7 +636,8 @@ func TestPartialStagingAgreesWithModel(t *testing.T) {
 		rounds = 8
 	}
 	for round := range rounds {
-		for _, reverse := range []bool{false, true} {
+		for _, op := range []lineOp{stageLines, unstageLines, discardLines} {
+			reverse := op != stageLines
 			before, after := randomPair(rng)
 			// One side or the other is sometimes missing: a new file, or a
 			// deleted one.
@@ -459,18 +663,18 @@ func TestPartialStagingAgreesWithModel(t *testing.T) {
 				}
 			}
 
-			// Forwards, before is the index and after the work tree;
-			// in reverse, before is HEAD and after the index.
+			// Staging or discarding, before is the index and after the
+			// work tree; unstaging, before is HEAD and after the index.
 			put(before, beforeThere)
 			if beforeThere {
 				r.git("add", "--", "f.txt")
-				if reverse {
+				if op == unstageLines {
 					r.commit("before")
 				}
 			}
 			put(after, afterThere)
 			scope := "unstaged"
-			if reverse {
+			if op == unstageLines {
 				r.git("add", "-A", "--", "f.txt")
 				scope = "staged"
 			}
@@ -502,7 +706,7 @@ func TestPartialStagingAgreesWithModel(t *testing.T) {
 			}
 
 			want := modelResult(before, after, whole, picked, reverse)
-			// Taking every change makes the index match the other side,
+			// Taking every change makes the file match the other side,
 			// created or deleted file and all; taking some leaves a file.
 			wantThere := true
 			if len(picked) == total {
@@ -513,18 +717,30 @@ func TestPartialStagingAgreesWithModel(t *testing.T) {
 			}
 
 			var err error
-			if reverse {
-				err = r.UnstageLines(ctx, "f.txt", "", whole.Version, sel)
-			} else {
+			switch op {
+			case stageLines:
 				err = r.StageLines(ctx, "f.txt", whole.Version, sel)
+			case unstageLines:
+				err = r.UnstageLines(ctx, "f.txt", "", whole.Version, sel)
+			case discardLines:
+				err = r.DiscardLines(ctx, "f.txt", whole.Version, sel)
 			}
 			if err != nil {
-				t.Fatalf("round %d reverse=%v: %v\nbefore %q\nafter  %q\npicked %+v", round, reverse, err, before, after, sel)
+				t.Fatalf("round %d %s: %v\nbefore %q\nafter  %q\npicked %+v", round, op.verb(), err, before, after, sel)
 			}
+			where := "index"
 			got, there := r.blob(":f.txt")
+			if op == discardLines {
+				where = "work tree"
+				got, there = r.file("f.txt")
+				if index, ok := r.blob(":f.txt"); index != before || ok != beforeThere {
+					t.Fatalf("round %d discard: index = %q (present %v), want it left at %q (present %v)",
+						round, index, ok, before, beforeThere)
+				}
+			}
 			if got != want || there != wantThere {
-				t.Fatalf("round %d reverse=%v: index = %q (present %v), want %q (present %v)\nbefore %q\nafter  %q\npicked %+v",
-					round, reverse, got, there, want, wantThere, before, after, sel)
+				t.Fatalf("round %d %s: %s = %q (present %v), want %q (present %v)\nbefore %q\nafter  %q\npicked %+v",
+					round, op.verb(), where, got, there, want, wantThere, before, after, sel)
 			}
 		}
 	}
@@ -569,9 +785,9 @@ func randomPair(rng *rand.Rand) (string, string) {
 	return join(before), join(after)
 }
 
-// modelResult is what the index should hold once the picked changes of a
-// whole-file diff are taken: going forwards, before with them; in reverse,
-// after without them. The text of each line comes from the two versions
+// modelResult is what the index (or, discarding, the work tree) should hold
+// once the picked changes of a whole-file diff are taken: going forwards,
+// before with them; in reverse, after without them. The text of each line comes from the two versions
 // themselves, not from the diff.
 func modelResult(before, after string, d *FileDiff, picked map[DiffLine]bool, reverse bool) string {
 	split := func(s string) []string { return strings.SplitAfter(s, "\n") }

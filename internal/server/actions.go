@@ -65,8 +65,9 @@ func (p pathsOrAll) check() error {
 	return nil
 }
 
-// linesBody is the body of stage-lines and unstage-lines: changed lines of a
-// file's diff, by number, and the version of the diff they were picked from.
+// linesBody is the body of stage-lines, unstage-lines and discard-lines:
+// changed lines of a file's diff, by number, and the version of the diff
+// they were picked from.
 type linesBody struct {
 	Path    string `json:"path"`
 	Version string `json:"version"`
@@ -162,6 +163,12 @@ var actions = map[string]action{
 			return "", err
 		}
 		return "", repo.UnstageLines(ctx, req.Path, req.OldPath, req.Version, req.lines())
+	}),
+	"discard-lines": withBody(func(ctx context.Context, repo *git.Repo, req linesBody) (string, error) {
+		if err := req.check(); err != nil {
+			return "", err
+		}
+		return "", repo.DiscardLines(ctx, req.Path, req.Version, req.lines())
 	}),
 	"discard": withBody(func(ctx context.Context, repo *git.Repo, req struct {
 		Paths []string `json:"paths"`
