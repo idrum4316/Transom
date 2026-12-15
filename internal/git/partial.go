@@ -232,7 +232,9 @@ func partialPatch(d *rawDiff, path string, sel Lines, reverse bool) (patch strin
 	// deleted on the matched side, or every change is taken so that the
 	// file itself comes or goes: staging lines of an untracked file,
 	// unstaging or discarding lines of a deleted one, all of a new or
-	// deleted file.
+	// deleted file. Putting back lines of a deleted file is always written
+	// as a new file patch applied forwards (see forwards above), so a
+	// deleted file patch is only ever made to stage a whole deletion.
 	a, b := quotePath("a/", path), quotePath("b/", path)
 	mode := d.mode
 	if mode == "" {
@@ -244,7 +246,7 @@ func partialPatch(d *rawDiff, path string, sel Lines, reverse bool) (patch strin
 		head = fmt.Sprintf("diff --git %s %s\nnew file mode %s\n--- /dev/null\n+++ %s\n", a, b, mode, nameTab(b))
 	case d.status == KindAdded && (complete || !reverse):
 		head = fmt.Sprintf("diff --git %s %s\nnew file mode %s\n--- /dev/null\n+++ %s\n", a, b, mode, nameTab(b))
-	case d.status == KindDeleted && (complete || reverse):
+	case d.status == KindDeleted && complete:
 		head = fmt.Sprintf("diff --git %s %s\ndeleted file mode %s\n--- %s\n+++ /dev/null\n", a, b, mode, nameTab(a))
 	default:
 		head = fmt.Sprintf("diff --git %s %s\n--- %s\n+++ %s\n", a, b, nameTab(a), nameTab(b))
