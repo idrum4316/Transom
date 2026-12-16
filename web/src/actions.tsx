@@ -213,10 +213,26 @@ export function useActions() {
         // Untracked files, and files added with git add -N (whose unstaged
         // change is "added"), have no staged version to go back to: they are deleted.
         const fresh = files.filter((f) => f.unstaged === 'untracked' || f.unstaged === 'added').length
-        const tracked = files.length - fresh
+        // A submodule checks out the commit recorded for it again; the
+        // server refuses when that would leave a commit or a change behind.
+        const subs = files.filter((f) => f.submodule).length
+        const tracked = files.length - fresh - subs
         const word = files.some((f) => f.unstaged === 'added') ? 'new' : 'untracked'
         let body: ReactNode
-        if (files.length === 1) {
+        if (files.length === 1 && subs) {
+          body =
+            files[0].unstaged === 'deleted' ? (
+              <>
+                The folder <Code>{paths[0]}</Code> comes back empty, as a fresh clone has it. Run{' '}
+                <Code>git submodule update</Code> to check it out again.
+              </>
+            ) : (
+              <>
+                <Code>{paths[0]}</Code> goes back to the commit recorded for it, checked out without a branch. Its
+                branches stay as they are, and so do changes to its own files.
+              </>
+            )
+        } else if (files.length === 1) {
           body = (
             <>
               <Code>{paths[0]}</Code>{' '}
@@ -227,15 +243,22 @@ export function useActions() {
           const parts = [
             tracked > 0 && `${plural(tracked, 'file goes', 'files go')} back to the last staged version`,
             fresh > 0 && `${plural(fresh, `${word} file is`, `${word} files are`)} deleted`,
+            subs > 0 && `${plural(subs, 'submodule goes', 'submodules go')} back to the recorded commit`,
           ].filter(Boolean)
           body = `${parts.join(', and ')}.`
         }
+        const lost = tracked + fresh > 0
         openDialog({
           type: 'confirm',
-          title: files.length === 1 ? 'Discard changes to this file?' : `Discard changes to ${files.length} files?`,
-          body: <>{body} This cannot be undone.</>,
+          title:
+            files.length > 1
+              ? `Discard changes to ${files.length} files?`
+              : subs
+                ? 'Discard changes to this submodule?'
+                : 'Discard changes to this file?',
+          body: lost ? <>{body} This cannot be undone.</> : body,
           confirm: fresh === files.length ? 'Delete' : 'Discard',
-          danger: true,
+          danger: lost,
           action: () => run('discard', { paths }, { fail: 'Could not discard changes' }),
         })
       },

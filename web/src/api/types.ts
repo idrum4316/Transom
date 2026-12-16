@@ -57,6 +57,22 @@ export interface OK {
 }
 
 /**
+ * SubmoduleStatus says how a submodule's work tree differs from what the
+ * index records for it.
+ */
+export interface SubmoduleStatus {
+  /**
+   * Commit is set when another commit is checked out in it than the one
+   * recorded.
+   */
+  commit?: boolean
+  /** Modified is set when its tracked files have changes. */
+  modified?: boolean
+  /** Untracked is set when it has untracked files. */
+  untracked?: boolean
+}
+
+/**
  * FileStatus describes one changed path in the working copy. A path can be
  * both staged and unstaged when the index and the work tree each differ.
  */
@@ -68,6 +84,16 @@ export interface FileStatus {
   /** Unstaged is the change in the work tree relative to the index. */
   unstaged?: ChangeKind
   conflict?: boolean
+  /**
+   * Submodule is set when the path is a submodule, and says what has
+   * changed in its work tree.
+   */
+  submodule?: SubmoduleStatus
+  /**
+   * Nested is set on an untracked directory that holds a repository of
+   * its own without being a submodule.
+   */
+  nested?: boolean
 }
 
 /** Status is the state of the working copy. */
@@ -195,6 +221,11 @@ export interface FileChange {
   additions: number
   deletions: number
   binary?: boolean
+  /**
+   * Submodule is set when the path is a submodule, which has no lines to
+   * count: git counts its commit as one line removed and one added.
+   */
+  submodule?: boolean
 }
 
 /** CommitDetail is everything the commit panel shows. */
@@ -227,6 +258,52 @@ export interface DiffHunk {
   lines: DiffLine[]
 }
 
+/**
+ * SubmoduleCommit is one of the commits between the two sides of a
+ * SubmoduleDiff.
+ */
+export interface SubmoduleCommit {
+  hash: string
+  author: string
+  date: number
+  subject: string
+  /** Removed marks a commit Old has and New lacks. */
+  removed?: boolean
+}
+
+/**
+ * SubmoduleDiff is how a submodule changed: the commit recorded for it on
+ * each side, and the commits between the two.
+ */
+export interface SubmoduleDiff {
+  /**
+   * Old and New are the commits on each side. Old is empty when the
+   * submodule was added, and New when it was removed.
+   */
+  old?: string
+  new?: string
+  /**
+   * Added counts the commits New has and Old lacks, and Removed those Old
+   * has and New lacks: a submodule moved back has only removed ones.
+   */
+  added: number
+  removed: number
+  /** Commits lists the first 50 of them, newest first. */
+  commits: SubmoduleCommit[]
+  /**
+   * Missing is set when the commits between Old and New cannot be listed,
+   * because the submodule is not checked out here or lacks one of them.
+   */
+  missing?: boolean
+  /**
+   * Modified and Untracked are set, in a diff of the work tree, when the
+   * submodule's own files have changes, or it has untracked files. Those
+   * belong to the submodule: they are committed there, not here.
+   */
+  modified?: boolean
+  untracked?: boolean
+}
+
 /** FileDiff is the parsed diff of a single file. */
 export interface FileDiff {
   path: string
@@ -250,6 +327,16 @@ export interface FileDiff {
    * name or mode changed.
    */
   version?: string
+  /**
+   * Submodule is set when the path is a submodule, which has no lines to
+   * show: it is what changed in their place.
+   */
+  submodule?: SubmoduleDiff
+  /**
+   * Nested is set on an untracked directory that holds a repository of
+   * its own, which has no diff.
+   */
+  nested?: boolean
 }
 
 /**

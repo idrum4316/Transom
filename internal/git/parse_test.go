@@ -23,6 +23,12 @@ func TestParseStatus(t *testing.T) {
 		"old name.go",
 		"u UU N... 100644 100644 100644 100644 aaa bbb ccc conflict.go",
 		"? notes.txt",
+		// Submodules: one with another commit checked out, changed files
+		// and untracked ones; one with only a new commit staged.
+		"1 .M SCMU 160000 160000 160000 aaa aaa vendor/lib",
+		"1 M. S... 160000 160000 160000 aaa bbb vendor/other",
+		// A repository nested in the work tree.
+		"? tools/nested/",
 		"",
 	}, "\x00")
 
@@ -40,6 +46,9 @@ func TestParseStatus(t *testing.T) {
 		{Path: "new name.go", OrigPath: "old name.go", Staged: "renamed"},
 		{Path: "conflict.go", Unstaged: "modified", Conflict: true},
 		{Path: "notes.txt", Unstaged: "untracked"},
+		{Path: "vendor/lib", Unstaged: "modified", Submodule: &SubmoduleStatus{Commit: true, Modified: true, Untracked: true}},
+		{Path: "vendor/other", Staged: "modified", Submodule: &SubmoduleStatus{}},
+		{Path: "tools/nested", Unstaged: "untracked", Nested: true},
 	}
 	if !reflect.DeepEqual(st.Files, want) {
 		t.Errorf("files =\n %+v\nwant\n %+v", st.Files, want)
@@ -148,6 +157,37 @@ func TestParseDiffKinds(t *testing.T) {
 		if d.Status != tt.status || d.Binary != tt.binary {
 			t.Errorf("%s: status=%q binary=%v", tt.name, d.Status, d.Binary)
 		}
+		if d.Submodule != nil {
+			t.Errorf("%s: taken for a submodule", tt.name)
+		}
+	}
+}
+
+func TestParseDiffSubmodule(t *testing.T) {
+	tests := []struct {
+		name, diff, status string
+		old, new           string
+	}{
+		{"moved", "diff --git a/lib b/lib\nindex aaa1..bbb2 160000\n--- a/lib\n+++ b/lib\n@@ -1 +1 @@\n" +
+			"-Subproject commit aaa1\n+Subproject commit bbb2-dirty\n", "modified", "aaa1", "bbb2"},
+		{"added", "diff --git a/lib b/lib\nnew file mode 160000\nindex 0000..bbb2\n--- /dev/null\n+++ b/lib\n" +
+			"@@ -0,0 +1 @@\n+Subproject commit bbb2\n", "added", "", "bbb2"},
+		{"removed", "diff --git a/lib b/lib\ndeleted file mode 160000\nindex aaa1..0000\n--- a/lib\n+++ /dev/null\n" +
+			"@@ -1 +0,0 @@\n-Subproject commit aaa1\n", "deleted", "aaa1", ""},
+	}
+	for _, tt := range tests {
+		d := parseDiff([]byte(tt.diff))
+		s := d.Submodule
+		if s == nil {
+			t.Errorf("%s: not taken for a submodule", tt.name)
+			continue
+		}
+		if d.Status != tt.status || s.Old != tt.old || s.New != tt.new {
+			t.Errorf("%s: status=%q old=%q new=%q", tt.name, d.Status, s.Old, s.New)
+		}
+		if len(d.Hunks) != 0 || d.Additions != 0 || d.Deletions != 0 {
+			t.Errorf("%s: the commit line was counted as text: %+v", tt.name, d)
+		}
 	}
 }
 
@@ -185,10 +225,14 @@ func TestParseRawNumstat(t *testing.T) {
 		":000000 100644 000 ccc A", "new.go",
 		":100644 100644 ddd eee R087", "old/name.go", "new/name.go",
 		":100644 100644 fff ggg M", "logo.png",
+		":160000 160000 hhh iii M", "vendor/lib",
+		":160000 000000 jjj 000 D", "vendor/gone",
 		"3\t1\tsrc/a.go",
 		"10\t0\tnew.go",
 		"2\t5\t", "old/name.go", "new/name.go",
 		"-\t-\tlogo.png",
+		"1\t1\tvendor/lib",
+		"0\t1\tvendor/gone",
 		"",
 	}, "\x00")
 	got := parseRawNumstat([]byte(out))
@@ -197,6 +241,8 @@ func TestParseRawNumstat(t *testing.T) {
 		{Path: "new.go", Status: "added", Additions: 10},
 		{Path: "new/name.go", OldPath: "old/name.go", Status: "renamed", Additions: 2, Deletions: 5},
 		{Path: "logo.png", Status: "modified", Binary: true},
+		{Path: "vendor/lib", Status: "modified", Submodule: true},
+		{Path: "vendor/gone", Status: "deleted", Submodule: true},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("files =\n %+v\nwant\n %+v", got, want)

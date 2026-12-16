@@ -7,17 +7,39 @@ import (
 	"strings"
 )
 
-// Stage adds paths to the index, recording deletions too.
+// Stage adds paths to the index, recording deletions too. A nested
+// repository is refused; see StageAll.
 func (r *Repo) Stage(ctx context.Context, paths []string) error {
 	if err := checkPaths(paths); err != nil {
 		return err
 	}
+	nested, err := r.nestedRepos(ctx, paths...)
+	if err != nil {
+		return err
+	}
+	if len(nested) > 0 {
+		return errNested(nested[0], "staging it would record its commit with nowhere to fetch it from, "+
+			"so clones would get an empty folder. Add it with git submodule add, or list it in .gitignore")
+	}
 	return r.writePaths(ctx, append([]string{"add", "-A", "--"}, paths...)...)
 }
 
-// StageAll stages every change in the work tree.
+// StageAll stages every change in the work tree, but for nested
+// repositories: git add would record each as a submodule with no URL to
+// fetch it from, and only hint at it on stderr.
 func (r *Repo) StageAll(ctx context.Context) error {
-	_, err := r.write(ctx, nil, "add", "-A")
+	nested, err := r.nestedRepos(ctx)
+	if err != nil {
+		return err
+	}
+	args := []string{"add", "-A"}
+	if len(nested) > 0 {
+		args = append(args, "--", ".")
+		for _, dir := range nested {
+			args = append(args, ":(exclude,literal)"+dir+"/")
+		}
+	}
+	_, err = r.write(ctx, nil, args...)
 	return err
 }
 
@@ -46,6 +68,12 @@ func (r *Repo) UnstageAll(ctx context.Context) error {
 // Discard throws away work tree changes: tracked files go back to what the
 // index holds, new files are deleted. A file added with `git add -N` counts
 // as new: its index entry holds no content to go back to, and goes with it.
+//
+// A submodule goes back to the commit the index records for it, checked out
+// detached; changes to its files are its own and stay. It is refused when
+// that commit is the one it has, or when the one it has would be left
+// behind; see checkoutRecorded. A nested repository is refused: it is a
+// whole repository, not a new file.
 func (r *Repo) Discard(ctx context.Context, paths []string) error {
 	if err := checkPaths(paths); err != nil {
 		return err
@@ -59,15 +87,31 @@ func (r *Repo) Discard(ctx context.Context, paths []string) error {
 	if err != nil {
 		return err
 	}
+	links, err := r.gitlinks(ctx, paths)
+	if err != nil {
+		return err
+	}
 	var tracked, remove, unadd []string
+	submodules := map[string]string{}
 	for _, p := range paths {
 		switch {
+		case untracked[strings.TrimSuffix(p, "/")+"/"]:
+			return errNested(strings.TrimSuffix(p, "/"), "Transom does not delete it. Delete the folder yourself if you no longer want it")
 		case untracked[p]:
 			remove = append(remove, p)
 		case intentToAdd[p]:
 			unadd = append(unadd, p)
+		case links[p] != "" && r.submoduleDir(ctx, p) != "":
+			submodules[p] = links[p]
 		default:
+			// Including a submodule whose folder was removed, which
+			// git restore puts back, empty, as a clone leaves it.
 			tracked = append(tracked, p)
+		}
+	}
+	if len(submodules) > 0 {
+		if err := r.checkoutRecorded(ctx, submodules); err != nil {
+			return err
 		}
 	}
 	if len(tracked) > 0 {
