@@ -120,8 +120,11 @@ func (r *Repo) diffCommand(ctx context.Context, req DiffRequest) (*diffCommand, 
 		lines = 3
 	}
 	// --full-index puts whole object ids on the index line: the Version.
+	// --submodule=short overrides diff.submodule, which as log or diff
+	// prints a submodule's commits or the diffs of its files instead of the
+	// one line naming its commit, with no header to tell it is a submodule.
 	c := &diffCommand{
-		args: []string{"diff", "--no-color", "--no-ext-diff", "--full-index", "-M", "-U" + strconv.Itoa(lines)},
+		args: []string{"diff", "--no-color", "--no-ext-diff", "--submodule=short", "--full-index", "-M", "-U" + strconv.Itoa(lines)},
 		opts: cmdOpts{maxOutput: maxDiffBytes, literal: true},
 	}
 	if req.IgnoreWhitespace {
@@ -208,7 +211,11 @@ func (r *Repo) Diff(ctx context.Context, req DiffRequest) (*FileDiff, error) {
 	d.Truncated = d.Truncated || truncated
 
 	if d.Submodule == nil && c.gitlink != "" {
-		// Only untracked files inside it, which git diff does not report.
+		// The submodule has the recorded commit checked out, so git prints
+		// no index line to mark it as one: nothing at all when it has only
+		// untracked files, and when its files have changes, its commit line
+		// against the same line with "-dirty" added, which parsed as text.
+		d.Hunks, d.Additions, d.Deletions = []DiffHunk{}, 0, 0
 		d.Submodule = &SubmoduleDiff{Old: c.gitlink, New: c.gitlink, Commits: []SubmoduleCommit{}}
 	}
 	if s := d.Submodule; s != nil {

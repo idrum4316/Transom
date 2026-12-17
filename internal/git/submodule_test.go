@@ -114,6 +114,18 @@ func TestSubmoduleStatusAndDiff(t *testing.T) {
 		t.Errorf("untracked files inside: diff %+v", s)
 	}
 
+	// A tracked file changed too, still at the recorded commit: git prints
+	// its commit line against a "-dirty" one, with no index line, which
+	// libDiff checks is not taken for lines of text.
+	if err := os.WriteFile(filepath.Join(f.dir, "a.txt"), []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	s = f.libDiff(DiffRequest{Scope: "unstaged"})
+	if s.Old != f.lib[0] || s.New != f.lib[0] || !s.Modified || !s.Untracked || len(s.Commits) != 0 {
+		t.Errorf("changed files inside: diff %+v", s)
+	}
+	f.sub("checkout", "-q", "--", "a.txt")
+
 	// Another commit checked out, and a tracked file changed.
 	f.sub("switch", "-q", "--detach", f.lib[2])
 	if err := os.WriteFile(filepath.Join(f.dir, "a.txt"), []byte("mine\n"), 0o644); err != nil {
@@ -180,6 +192,33 @@ func TestSubmoduleStatusAndDiff(t *testing.T) {
 	s = f.libDiff(DiffRequest{Scope: "unstaged"})
 	if s.Added != 0 || s.Removed != 1 || !reflect.DeepEqual(subjects(s.Commits), []string{"-lib2"}) {
 		t.Errorf("moved back: diff %+v", s)
+	}
+}
+
+// The user's diff.submodule setting changes what git diff prints for a
+// submodule: its commits for log, the diffs of its files for diff. Neither
+// has the header that marks the path as a submodule.
+func TestSubmoduleDiffFormatConfig(t *testing.T) {
+	for _, format := range []string{"log", "diff"} {
+		t.Run(format, func(t *testing.T) {
+			f := newSubFixture(t)
+			f.git("config", "diff.submodule", format)
+			f.sub("switch", "-q", "--detach", f.lib[2])
+			check := func(scope string, s *SubmoduleDiff) {
+				t.Helper()
+				if s.Old != f.lib[0] || s.New != f.lib[2] || s.Added != 2 || !reflect.DeepEqual(subjects(s.Commits), []string{"lib3", "lib2"}) {
+					t.Errorf("%s: diff %+v", scope, s)
+				}
+			}
+
+			check("unstaged", f.libDiff(DiffRequest{Scope: "unstaged"}))
+			if err := f.Stage(ctx, []string{"vendor/lib"}); err != nil {
+				t.Fatal(err)
+			}
+			check("staged", f.libDiff(DiffRequest{Scope: "staged"}))
+			must[string](t)(f.CreateCommit(ctx, "bump lib", false))
+			check("commit", f.libDiff(DiffRequest{Commit: "HEAD"}))
+		})
 	}
 }
 
