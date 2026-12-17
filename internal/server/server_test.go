@@ -329,7 +329,8 @@ func TestAPI(t *testing.T) {
 	}
 }
 
-// A failure the client handles specially carries a code beside git's message.
+// GET submodules gives an empty list, not null, when there are none, and
+// each submodule's entry in .gitmodules and checked-out commit once added.
 func TestSubmodulesAPI(t *testing.T) {
 	f := newFixture(t, "")
 	list := func() string {
@@ -371,6 +372,7 @@ func TestSubmodulesAPI(t *testing.T) {
 	}
 }
 
+// A failure the client handles specially carries a code beside git's message.
 func TestErrorCode(t *testing.T) {
 	f := newFixture(t, "")
 	base := "/api/repos/" + f.id
