@@ -12,7 +12,7 @@ import {
 } from '@tanstack/react-query'
 import { useCallback, useEffect, useState } from 'react'
 import { actionRefreshes, type ActionName, type Refresh } from './api/actions'
-import { api, type DiffTarget } from './api/client'
+import { api, type DiffTarget, type GraphView } from './api/client'
 import type { Change, Status } from './api/types'
 import { followChanges, staleAfter, useFeedLive } from './feed'
 import { useRepoId } from './repoId'
@@ -26,7 +26,9 @@ export const keys = {
   refs: (id: string) => ['repo', id, 'refs'] as const,
   /** Every history listing: the graph's pages and the recent commits. */
   logs: (id: string) => ['repo', id, 'log'] as const,
-  log: (id: string, refs: string[], q: string) => ['repo', id, 'log', { refs, q }] as const,
+  log: (id: string, view: GraphView, q: string) => ['repo', id, 'log', { view, q }] as const,
+  /** Whether a commit is in a view's history; it changes when refs do, as the log does. */
+  inGraph: (id: string, rev: string, view: GraphView) => ['repo', id, 'log', 'in-graph', rev, view] as const,
   recentCommits: (id: string) => ['repo', id, 'log', 'recent'] as const,
   commits: (id: string) => ['repo', id, 'commit'] as const,
   commit: (id: string, rev: string) => ['repo', id, 'commit', rev] as const,
@@ -148,20 +150,37 @@ export function useRefs() {
 }
 
 /**
- * History in pages, limited to refs (all refs when empty) and, when q is
- * set, to commits matching it. A search is not paged.
+ * History in pages, limited to what a view follows and, when q is set, to
+ * commits matching it. A search is not paged.
  */
-export function useLog(refs: string[], q: string) {
+export function useLog(view: GraphView, q: string) {
   const repoId = useRepoId()
   return useInfiniteQuery({
-    queryKey: keys.log(repoId, refs, q),
-    queryFn: ({ pageParam, signal }) => api.log(repoId, { limit: LOG_PAGE, skip: pageParam, refs, q }, signal),
+    queryKey: keys.log(repoId, view, q),
+    queryFn: ({ pageParam, signal }) => api.log(repoId, { limit: LOG_PAGE, skip: pageParam, view, q }, signal),
     initialPageParam: 0,
     getNextPageParam: (last, pages) =>
       q || last.length < LOG_PAGE ? undefined : pages.reduce((n, p) => n + p.length, 0),
     staleTime: Infinity,
     placeholderData: keepPreviousData,
   })
+}
+
+/**
+ * Whether a commit is in the history a view follows: true, false, or
+ * undefined while the server is asked. A commit it cannot answer for, such
+ * as one that does not exist, counts as not in it.
+ */
+export function useInGraph(rev: string, view: GraphView, enabled: boolean): boolean | undefined {
+  const repoId = useRepoId()
+  const query = useQuery({
+    queryKey: keys.inGraph(repoId, rev, view),
+    queryFn: ({ signal }) => api.inGraph(repoId, rev, view, signal),
+    enabled: enabled && !!rev,
+    staleTime: Infinity,
+  })
+  if (!enabled) return undefined
+  return query.isError ? false : query.data?.inGraph
 }
 
 /** The newest commits across all refs; empty until loaded. */

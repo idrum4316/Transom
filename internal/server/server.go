@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"log"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -70,6 +71,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /api/repos/{repo}/log", s.withRepo(s.handleLog))
 	mux.HandleFunc("GET /api/repos/{repo}/commits/{rev}", s.withRepo(s.handleCommit))
 	mux.HandleFunc("GET /api/repos/{repo}/commits/{rev}/branches", s.withRepo(s.handleCommitBranches))
+	mux.HandleFunc("GET /api/repos/{repo}/commits/{rev}/in-graph", s.withRepo(s.handleInGraph))
 	mux.HandleFunc("GET /api/repos/{repo}/diff", s.withRepo(s.handleDiff))
 	mux.HandleFunc("GET /api/repos/{repo}/submodules", s.withRepo(s.handleSubmodules))
 	mux.HandleFunc("GET /api/repos/{repo}/events", s.handleEvents)
@@ -252,14 +254,28 @@ func (s *server) handleLog(ctx context.Context, repo *git.Repo, w http.ResponseW
 	return repo.Log(ctx, git.LogOptions{
 		Limit:     limit,
 		Skip:      skip,
-		Refs:      q["ref"],
+		View:      graphView(q),
 		Query:     q.Get("q"),
 		SkipPaths: q.Get("paths") == "0",
 	})
 }
 
+// graphView reads the refs a log follows from its query: scope, then any
+// number of hide (local branch names) and show (full ref names).
+func graphView(q url.Values) git.GraphView {
+	return git.GraphView{Scope: q.Get("scope"), Hide: q["hide"], Show: q["show"]}
+}
+
 func (s *server) handleCommit(ctx context.Context, repo *git.Repo, w http.ResponseWriter, r *http.Request) (any, error) {
 	return repo.Commit(ctx, r.PathValue("rev"))
+}
+
+func (s *server) handleInGraph(ctx context.Context, repo *git.Repo, w http.ResponseWriter, r *http.Request) (any, error) {
+	in, err := repo.InGraph(ctx, r.PathValue("rev"), graphView(r.URL.Query()))
+	if err != nil {
+		return nil, err
+	}
+	return InGraph{InGraph: in}, nil
 }
 
 func (s *server) handleCommitBranches(ctx context.Context, repo *git.Repo, w http.ResponseWriter, r *http.Request) (any, error) {

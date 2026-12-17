@@ -66,11 +66,14 @@ type Refs struct {
 	// Head is the commit HEAD points at, empty in a fresh repository.
 	Head string `json:"head"`
 	// DefaultBranch is the trunk: the remote's default branch when known.
-	DefaultBranch string   `json:"defaultBranch"`
-	Branches      []Branch `json:"branches"`
-	Remotes       []Remote `json:"remotes"`
-	Tags          []Tag    `json:"tags"`
-	Stashes       []Stash  `json:"stashes"`
+	DefaultBranch string `json:"defaultBranch"`
+	// DefaultScope is the scope the history graph follows until the user
+	// picks one: every branch in a small repository, local ones in a big one.
+	DefaultScope string   `json:"defaultScope" ts:"GraphScope"`
+	Branches     []Branch `json:"branches"`
+	Remotes      []Remote `json:"remotes"`
+	Tags         []Tag    `json:"tags"`
+	Stashes      []Stash  `json:"stashes"`
 }
 
 const refFormat = "%(refname)%00%(objectname)%00%(*objectname)%00%(upstream:short)%00" +
@@ -166,6 +169,11 @@ func (r *Repo) Refs(ctx context.Context) (*Refs, error) {
 	sort.SliceStable(refs.Tags, func(i, j int) bool { return refs.Tags[i].Date > refs.Tags[j].Date })
 
 	refs.DefaultBranch = r.defaultBranch(ctx, refs.Branches)
+	branches := len(refs.Branches)
+	for _, rm := range refs.Remotes {
+		branches += len(rm.Branches)
+	}
+	refs.DefaultScope = defaultScope(branches)
 	if refs.DefaultBranch != "" {
 		if out, err := r.read(ctx, "for-each-ref", "--merged=refs/heads/"+refs.DefaultBranch,
 			"--format=%(refname)", "refs/heads"); err == nil {

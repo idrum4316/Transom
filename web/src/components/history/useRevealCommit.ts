@@ -7,11 +7,13 @@ const REVEAL_LIMIT = 20_000
 
 /**
  * Brings a newly selected commit into view, paging towards it if it lies
- * further back than what is loaded. A commit that `keeps` claims is left
- * where it is: the list is being put back where it was left on it.
+ * further back than what is loaded, which `inGraph` says (undefined while
+ * that is being asked). A commit that `keeps` claims is left where it is:
+ * the list is being put back where it was left on it.
  */
 export function useRevealCommit(
   selected: string,
+  inGraph: boolean | undefined,
   { rows, rowIndex, log }: HistoryRows,
   virtualizer: Virtualizer<HTMLDivElement, Element>,
   keeps: (hash: string) => boolean,
@@ -28,10 +30,21 @@ export function useRevealCommit(
     if (index !== undefined) {
       if (!keeps(want)) virtualizer.scrollToIndex(index, { align: 'auto' })
       reveal.current = null
-    } else if (hasNextPage && rows.length < REVEAL_LIMIT) {
-      if (!isFetchingNextPage) void fetchNextPage()
-    } else if (!isPending) {
-      reveal.current = null
+    } else if (inGraph === false || !hasNextPage || rows.length >= REVEAL_LIMIT) {
+      if (!isPending) reveal.current = null
+    } else if (inGraph && !isFetchingNextPage) {
+      void fetchNextPage()
     }
-  }, [selected, rowIndex, rows.length, hasNextPage, isFetchingNextPage, fetchNextPage, virtualizer, isPending, keeps])
+  }, [
+    selected,
+    inGraph,
+    rowIndex,
+    rows.length,
+    hasNextPage,
+    isFetchingNextPage,
+    fetchNextPage,
+    virtualizer,
+    isPending,
+    keeps,
+  ])
 }

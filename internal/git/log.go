@@ -34,13 +34,25 @@ type Commit struct {
 	commitDate int64
 }
 
+// GraphView chooses the refs whose history the graph follows.
+type GraphView struct {
+	// Scope is a Scope constant; empty means ScopeAll.
+	Scope string
+	// Hide leaves out these local branches, by name, and the remote
+	// branches they track. ScopeCurrent ignores it.
+	Hide []string
+	// Show adds these branches, remote branches or tags, by full name such
+	// as refs/remotes/origin/fix, to the scope.
+	Show []string
+}
+
 // LogOptions selects a window of history.
 type LogOptions struct {
 	Limit int
 	Skip  int
-	// Refs restricts history to what is reachable from these full ref
-	// names. Empty means every branch, remote branch and tag.
-	Refs []string
+	// View restricts history to what is reachable from its refs. The zero
+	// value follows every branch, remote branch and tag.
+	View GraphView
 	// Query switches to search: commits whose subject, author or hash
 	// match, plus commits touching a path that matches.
 	Query string
@@ -56,7 +68,7 @@ func (r *Repo) Log(ctx context.Context, o LogOptions) ([]Commit, error) {
 	if o.Limit <= 0 || o.Limit > 5000 {
 		o.Limit = 500
 	}
-	revs, err := r.logRevs(ctx, o.Refs)
+	revs, err := r.logRevs(ctx, o.View)
 	if err != nil {
 		return nil, err
 	}
@@ -75,37 +87,178 @@ func (r *Repo) Log(ctx context.Context, o LogOptions) ([]Commit, error) {
 	return parseLog(out), nil
 }
 
-// logRevs builds the revision arguments for a log; nil means the repository
-// has no commits to show.
-func (r *Repo) logRevs(ctx context.Context, refs []string) ([]string, error) {
-	if len(refs) > 0 {
-		for _, ref := range refs {
-			if !strings.HasPrefix(ref, "refs/") {
-				return nil, invalidf("bad ref %q", ref)
-			}
-			if err := checkRev(ref); err != nil {
-				return nil, err
-			}
+// InGraph reports whether a commit is in the history a view follows, so the
+// client can tell before paging through that history looking for it.
+func (r *Repo) InGraph(ctx context.Context, rev string, v GraphView) (bool, error) {
+	if err := checkRev(rev); err != nil {
+		return false, err
+	}
+	revs, err := r.logRevs(ctx, v)
+	if err != nil || revs == nil {
+		return false, err
+	}
+	// This lists the commit unless one of the view's refs reaches it.
+	out, err := r.read(ctx, append([]string{"rev-list", "-n1", rev + "^{commit}", "--not"}, revs...)...)
+	if err != nil {
+		return false, err
+	}
+	return strings.TrimSpace(string(out)) == "", nil
+}
+
+// manyBranches is how many branches, local and remote, a repository may
+// have before its graph starts out on local branches only. Past that, the
+// history of every branch at once tends to be too wide to draw: it takes
+// as many columns as there are branches with commits close together.
+const manyBranches = 50
+
+// defaultScope is the scope a repository's graph starts out with.
+func defaultScope(branches int) string {
+	if branches > manyBranches {
+		return ScopeLocal
+	}
+	return ScopeAll
+}
+
+// graphRef is a branch, remote branch or tag, as logRevs sees it.
+type graphRef struct {
+	// name is the full ref name.
+	name string
+	// upstream is the full name of the branch a local branch tracks, which
+	// may no longer exist.
+	upstream string
+	// current marks the branch HEAD is attached to.
+	current bool
+}
+
+// graphRefs lists branches, remote branches and tags, leaving out symbolic
+// remote refs such as origin/HEAD as Refs does.
+func (r *Repo) graphRefs(ctx context.Context) ([]graphRef, error) {
+	out, err := r.read(ctx, "for-each-ref", "--format=%(refname)%00%(upstream)%00%(HEAD)%00%(symref)",
+		"refs/heads", "refs/remotes", "refs/tags")
+	if err != nil {
+		return nil, err
+	}
+	var refs []graphRef
+	for _, line := range strings.Split(string(out), "\n") {
+		f := strings.Split(line, "\x00")
+		if len(f) < 4 || (f[3] != "" && strings.HasPrefix(f[0], "refs/remotes/")) {
+			continue
 		}
-		// Refs can vanish between the browser listing them and asking for
-		// their history; drop those instead of failing the whole log.
-		args := append([]string{"for-each-ref", "--format=%(refname)"}, refs...)
-		out, err := r.read(ctx, args...)
-		if err != nil {
+		refs = append(refs, graphRef{name: f[0], upstream: f[1], current: f[2] == "*"})
+	}
+	return refs, nil
+}
+
+// logRevs builds the revision arguments for a view's log; nil means there
+// are no commits to show.
+func (r *Repo) logRevs(ctx context.Context, v GraphView) ([]string, error) {
+	scope := v.Scope
+	switch scope {
+	case "":
+		scope = ScopeAll
+	case ScopeAll, ScopeLocal, ScopeCurrent, ScopeAuto:
+	default:
+		return nil, invalidf("bad scope %q", v.Scope)
+	}
+	for _, ref := range v.Show {
+		if !strings.HasPrefix(ref, "refs/") {
+			return nil, invalidf("bad ref %q", ref)
+		}
+		if err := checkRev(ref); err != nil {
 			return nil, err
 		}
-		wanted := map[string]bool{}
+	}
+	if scope == ScopeAll && len(v.Hide) == 0 {
+		return r.allRevs(ctx)
+	}
+
+	refs, err := r.graphRefs(ctx)
+	if err != nil {
+		return nil, err
+	}
+	if scope == ScopeAuto {
+		branches := 0
 		for _, ref := range refs {
-			wanted[ref] = true
-		}
-		var revs []string
-		for _, line := range strings.Split(string(out), "\n") {
-			if wanted[line] {
-				revs = append(revs, line)
+			if !strings.HasPrefix(ref.name, "refs/tags/") {
+				branches++
 			}
 		}
-		return revs, nil
+		scope = defaultScope(branches)
+		if scope == ScopeAll && len(v.Hide) == 0 {
+			return r.allRevs(ctx)
+		}
 	}
+
+	exists := map[string]bool{}
+	attached := false
+	for _, ref := range refs {
+		exists[ref.name] = true
+		attached = attached || ref.current
+	}
+	hidden := map[string]bool{}
+	for _, name := range v.Hide {
+		hidden["refs/heads/"+name] = true
+	}
+	// Only refs that exist are passed on: they can vanish between the
+	// browser listing them and asking for their history, and nothing else
+	// from the request reaches git this way.
+	var revs []string
+	added := map[string]bool{}
+	add := func(ref string) {
+		if exists[ref] && !added[ref] {
+			added[ref] = true
+			revs = append(revs, ref)
+		}
+	}
+	isLocal := func(ref string) bool { return strings.HasPrefix(ref, "refs/heads/") }
+
+	switch scope {
+	case ScopeAll, ScopeLocal:
+		for _, ref := range refs {
+			if isLocal(ref.name) && !hidden[ref.name] {
+				add(ref.name)
+				if !hidden[ref.upstream] {
+					add(ref.upstream)
+				}
+			}
+		}
+		if scope == ScopeAll {
+			// Everything else but what hidden branches track; a remote
+			// branch a shown branch also tracks is already in.
+			tracked := map[string]bool{}
+			for _, ref := range refs {
+				if hidden[ref.name] {
+					tracked[ref.upstream] = true
+				}
+			}
+			for _, ref := range refs {
+				if !isLocal(ref.name) && !tracked[ref.name] {
+					add(ref.name)
+				}
+			}
+		}
+	case ScopeCurrent:
+		for _, ref := range refs {
+			if ref.current {
+				add(ref.name)
+				add(ref.upstream)
+			}
+		}
+	}
+	// A detached HEAD is on no branch, but is always shown. An attached one
+	// is its branch, which may have been hidden.
+	if !attached && r.hasHead(ctx) {
+		revs = append(revs, "HEAD")
+	}
+	for _, ref := range v.Show {
+		add(ref)
+	}
+	return revs, nil
+}
+
+// allRevs are the revision arguments for every branch, remote branch and
+// tag; nil when the repository has no commits.
+func (r *Repo) allRevs(ctx context.Context) ([]string, error) {
 	revs := []string{"--branches", "--remotes", "--tags"}
 	if r.hasHead(ctx) {
 		return append(revs, "HEAD"), nil

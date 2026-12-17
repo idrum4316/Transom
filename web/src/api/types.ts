@@ -10,6 +10,9 @@ export type RepoState = '' | 'merge' | 'rebase' | 'cherry-pick' | 'revert' | 'bi
 /** A local branch (head), remote-tracking branch or tag. */
 export type RefType = 'head' | 'remote' | 'tag'
 
+/** Which branches the history graph follows. */
+export type GraphScope = 'all' | 'local' | 'current'
+
 /** Context, added or deleted. */
 export type DiffLineKind = 'ctx' | 'add' | 'del'
 
@@ -184,6 +187,11 @@ export interface Refs {
   head: string
   /** DefaultBranch is the trunk: the remote's default branch when known. */
   defaultBranch: string
+  /**
+   * DefaultScope is the scope the history graph follows until the user
+   * picks one: every branch in a small repository, local ones in a big one.
+   */
+  defaultScope: GraphScope
   branches: Branch[]
   remotes: Remote[]
   tags: Tag[]
@@ -237,6 +245,15 @@ export interface CommitDetail extends Commit {
   files: FileChange[]
   additions: number
   deletions: number
+}
+
+/**
+ * InGraph answers GET /api/repos/{repo}/commits/{rev}/in-graph, which takes
+ * the same scope, hide and show parameters as the log.
+ */
+export interface InGraph {
+  /** InGraph is set when the commit is in the history those refs reach. */
+  inGraph: boolean
 }
 
 /** DiffLine is one line of a hunk. Kind is "ctx", "add" or "del". */

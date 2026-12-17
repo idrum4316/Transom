@@ -19,6 +19,11 @@ const MAX_GRAPH_WIDTH = 300
 interface Props {
   history: HistoryRows
   selected: string
+  /**
+   * Whether the selected commit, when it is not loaded, is in the history
+   * further down; undefined while that is being asked.
+   */
+  inGraph: boolean | undefined
   onSelect: (hash: string) => void
   /** Identifies the list whose scroll position is remembered across visits. */
   scrollKey: string
@@ -34,7 +39,7 @@ interface Props {
  * moves the selection with the arrow keys and offers a context menu per
  * commit.
  */
-export function CommitTable({ history, selected, onSelect, scrollKey, fileCount, children }: Props) {
+export function CommitTable({ history, selected, inGraph, onSelect, scrollKey, fileCount, children }: Props) {
   const { rows, rowIndex, layout, kinds, log } = history
   const refs = useRefs()
   const colorOf = useColorOf()
@@ -64,7 +69,7 @@ export function CommitTable({ history, selected, onSelect, scrollKey, fileCount,
   }, [hasNextPage, isFetchingNextPage, fetchNextPage, lastVisible, rows.length])
 
   const scrollMemory = useScrollMemory(scrollKey, selected, history, virtualizer)
-  useRevealCommit(selected, history, virtualizer, scrollMemory.keeps)
+  useRevealCommit(selected, inGraph, history, virtualizer, scrollMemory.keeps)
 
   function onKeyDown(e: KeyboardEvent) {
     const step = e.key === 'ArrowDown' || e.key === 'j' ? 1 : e.key === 'ArrowUp' || e.key === 'k' ? -1 : 0
