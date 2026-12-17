@@ -71,6 +71,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /api/repos/{repo}/commits/{rev}", s.withRepo(s.handleCommit))
 	mux.HandleFunc("GET /api/repos/{repo}/commits/{rev}/branches", s.withRepo(s.handleCommitBranches))
 	mux.HandleFunc("GET /api/repos/{repo}/diff", s.withRepo(s.handleDiff))
+	mux.HandleFunc("GET /api/repos/{repo}/submodules", s.withRepo(s.handleSubmodules))
 	mux.HandleFunc("GET /api/repos/{repo}/events", s.handleEvents)
 	mux.HandleFunc("GET /api/repos/{repo}/jobs", s.handleJobs)
 	mux.HandleFunc("GET /api/repos/{repo}/jobs/{id}", s.handleJob)
@@ -278,4 +279,8 @@ func (s *server) handleDiff(ctx context.Context, repo *git.Repo, w http.Response
 		req.Context = -1
 	}
 	return repo.Diff(ctx, req)
+}
+
+func (s *server) handleSubmodules(ctx context.Context, repo *git.Repo, w http.ResponseWriter, r *http.Request) (any, error) {
+	return repo.Submodules(ctx)
 }

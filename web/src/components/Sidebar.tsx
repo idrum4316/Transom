@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
-import type { Branch, RemoteBranch, Stash, Tag } from '../api/types'
+import { useActions } from '../actions'
+import type { Branch, RemoteBranch, Stash, Submodule, Tag } from '../api/types'
 import { branchCommands as bc, menuEntries, runIfEnabled, stashCommands as sc, tagCommands as tc, useRepoCtx } from '../commands'
 import { sortBranches, tint } from '../lib/colors'
-import { plural, shortAge, shortDate } from '../lib/format'
+import { plural, shortAge, shortDate, shortHash } from '../lib/format'
+import { submoduleNotes, type SubmoduleNote } from '../lib/submodule'
 import { useColorOf } from '../lanes'
-import { useRefs, useStatus } from '../queries'
+import { useRefs, useStatus, useSubmodules } from '../queries'
 import { useRepoLinks } from '../repo'
+import { FilePath } from './FileRow'
 import { Icon } from './Icon'
 import { WithContextMenu, type MenuEntry } from './Menu'
 
@@ -24,9 +27,27 @@ function branchMeta(b: Branch): { text: string; strong: boolean } {
   return { text: 'local', strong: false }
 }
 
+/** A submodule's notes, one to a line, with commits in monospace. */
+function Notes({ notes }: { notes: SubmoduleNote[] }) {
+  return notes.map((n, i) => (
+    <span key={i} className="text-small text-muted">
+      {typeof n === 'string' ? (
+        n
+      ) : (
+        <>
+          at <span className="mono text-label">{shortHash(n.head)}</span>, recorded{' '}
+          <span className="mono text-label">{shortHash(n.recorded)}</span>
+        </>
+      )}
+    </span>
+  ))
+}
+
 export function Sidebar({ selected }: { selected?: string }) {
   const status = useStatus()
   const refs = useRefs()
+  const submodules = useSubmodules()
+  const actions = useActions()
   const colorOf = useColorOf()
   const links = useRepoLinks()
   const repo = useRepoCtx()
@@ -63,6 +84,21 @@ export function Sidebar({ selected }: { selected?: string }) {
       { label: 'View changes', icon: 'file', onSelect: () => navigate(links.diff(s.hash)) },
       'separator',
       ...menuEntries(ctx, [sc.drop]),
+    ]
+  }
+
+  // The Changes screen at a submodule's path, when it has a row there:
+  // its unstaged change if it has one, else its staged one.
+  const changesAt = (path: string) => {
+    const f = status?.files.find((f) => f.path === path)
+    return f ? links.changes(path, !f.unstaged) : undefined
+  }
+
+  const submoduleMenu = (s: Submodule) => (): MenuEntry[] => {
+    const changes = changesAt(s.path)
+    return [
+      changes ? { label: 'Show changes', icon: 'file', onSelect: () => navigate(changes) } : null,
+      { label: 'Copy path', icon: 'copy', onSelect: () => actions.copy(s.path, 'path') },
     ]
   }
 
@@ -206,6 +242,36 @@ export function Sidebar({ selected }: { selected?: string }) {
               </button>
             </WithContextMenu>
           ))}
+        </div>
+      )}
+
+      {submodules && submodules.length > 0 && (
+        <div>
+          <p className="side-h">Submodules</p>
+          {submodules.map((s) => {
+            const notes = submoduleNotes(s)
+            const changes = changesAt(s.path)
+            const title = [
+              s.path,
+              s.registered ? s.url : 'Not in .gitmodules: its commit is recorded, but nobody else can fetch it',
+              changes ? 'Click to show its changes, right-click for more' : 'Right-click to copy its path',
+            ]
+            return (
+              <WithContextMenu key={s.path} entries={submoduleMenu(s)}>
+                <button
+                  className={notes.length > 0 ? 'sb h-auto min-h-8 py-1.5' : 'sb'}
+                  title={title.filter(Boolean).join('\n')}
+                  onClick={changes ? () => navigate(changes) : undefined}
+                >
+                  <Icon name="folder" className="text-muted" />
+                  <span className="flex min-w-0 flex-1 flex-col">
+                    <FilePath path={s.path} />
+                    <Notes notes={notes} />
+                  </span>
+                </button>
+              </WithContextMenu>
+            )
+          })}
         </div>
       )}
     </nav>

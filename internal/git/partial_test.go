@@ -594,7 +594,7 @@ func TestStageLinesRefusals(t *testing.T) {
 	if err := r.StageLines(ctx, "bin.dat", b.Version, Lines{New: []int{1}}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("binary: err = %v", err)
 	}
-	if err := r.DiscardLines(ctx, "bin.dat", b.Version, Lines{New: []int{1}}); !errors.Is(err, ErrInvalid) {
+	if err := r.DiscardLines(ctx, "bin.dat", b.Version, Lines{New: []int{1}}); !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "no lines to discard") {
 		t.Errorf("discarding binary: err = %v", err)
 	}
 }

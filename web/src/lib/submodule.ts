@@ -1,4 +1,4 @@
-import type { FileStatus } from '../api/types'
+import type { FileStatus, Submodule } from '../api/types'
 
 /** Git's own words for each way a submodule's work tree can differ, as git status prints them. */
 const CHANGES = [
@@ -40,4 +40,23 @@ export function wholeChange(file: FileStatus, staged: boolean): boolean {
   if (staged || file.conflict) return true
   if (file.nested) return false
   return !(file.submodule && file.unstaged === 'modified' && !file.submodule.commit)
+}
+
+/** One thing the sidebar says of a submodule: words, or the commit checked out beside the one recorded. */
+export type SubmoduleNote = string | { head: string; recorded: string }
+
+/**
+ * What the sidebar says of a submodule beside its path, most pressing
+ * first. Nothing when it is at its recorded commit with nothing changed
+ * inside.
+ */
+export function submoduleNotes(s: Submodule): SubmoduleNote[] {
+  const notes: SubmoduleNote[] = []
+  if (s.conflict) notes.push('conflict')
+  if (!s.head) notes.push('not checked out')
+  else if (s.recorded && s.head !== s.recorded) notes.push({ head: s.head, recorded: s.recorded })
+  if (s.modified) notes.push('modified content')
+  if (s.untracked) notes.push('untracked content')
+  if (!s.registered) notes.push('not registered')
+  return notes
 }

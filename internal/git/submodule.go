@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -149,22 +151,195 @@ func (r *Repo) listSubmoduleCommits(ctx context.Context, path string, s *Submodu
 	return nil
 }
 
-// gitlinks returns the commit the index records for each of paths that is
-// a submodule.
-func (r *Repo) gitlinks(ctx context.Context, paths []string) (map[string]string, error) {
+// gitlink is an index entry that records a submodule's commit.
+type gitlink struct {
+	path, commit string
+	// stage is "0", or the side of a conflict: "1", "2" or "3".
+	stage string
+}
+
+// indexGitlinks lists the index's gitlinks among paths, or in the whole
+// index when there are none, in index order. A conflicted submodule has one
+// for each side that records a commit for it.
+func (r *Repo) indexGitlinks(ctx context.Context, paths []string) ([]gitlink, error) {
 	out, err := r.readOpts(ctx, cmdOpts{literal: true}, append([]string{"ls-files", "--stage", "-z", "--"}, paths...)...)
 	if err != nil {
 		return nil, err
 	}
-	links := map[string]string{}
+	var links []gitlink
 	for _, entry := range strings.Split(string(out), "\x00") {
 		// <mode> <object> <stage>\t<path>
 		meta, path, ok := strings.Cut(entry, "\t")
-		if f := strings.Fields(meta); ok && len(f) == 3 && f[0] == gitlinkMode && f[2] == "0" {
-			links[path] = f[1]
+		if f := strings.Fields(meta); ok && len(f) == 3 && f[0] == gitlinkMode {
+			links = append(links, gitlink{path: path, commit: f[1], stage: f[2]})
 		}
 	}
 	return links, nil
+}
+
+// gitlinks returns the commit the index records for each of paths that is
+// a submodule and is not conflicted.
+func (r *Repo) gitlinks(ctx context.Context, paths []string) (map[string]string, error) {
+	entries, err := r.indexGitlinks(ctx, paths)
+	if err != nil {
+		return nil, err
+	}
+	links := map[string]string{}
+	for _, l := range entries {
+		if l.stage == "0" {
+			links[l.path] = l.commit
+		}
+	}
+	return links, nil
+}
+
+// Submodule is a path for which the index records a commit, and the state
+// of what is checked out there.
+type Submodule struct {
+	Path string `json:"path"`
+	// Name and URL are its entry in .gitmodules, found by its path. Both
+	// are empty when it has none.
+	Name string `json:"name,omitempty"`
+	URL  string `json:"url,omitempty"`
+	// Registered is set when .gitmodules has an entry for it. Without one
+	// it is a repository someone ran git add on: its commit is recorded,
+	// but nobody else can fetch it.
+	Registered bool `json:"registered"`
+	// Recorded is the commit the index records for it; empty while it is
+	// conflicted.
+	Recorded string `json:"recorded"`
+	// Head is the commit checked out in it; empty when it is not checked
+	// out, as in a fresh clone.
+	Head string `json:"head,omitempty"`
+	// Conflict is set when a merge left it unmerged.
+	Conflict bool `json:"conflict,omitempty"`
+	// Modified is set when its tracked files have changes, and Untracked
+	// when it has untracked files.
+	Modified  bool `json:"modified,omitempty"`
+	Untracked bool `json:"untracked,omitempty"`
+}
+
+// Submodules lists every path for which the index records a commit, in
+// index order, with its entry in .gitmodules and what is checked out in it.
+func (r *Repo) Submodules(ctx context.Context) ([]Submodule, error) {
+	links, err := r.indexGitlinks(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	subs := []Submodule{}
+	at := map[string]int{}
+	for _, l := range links {
+		if i, ok := at[l.path]; ok {
+			// Another side of a conflict.
+			subs[i].Conflict = true
+			continue
+		}
+		at[l.path] = len(subs)
+		s := Submodule{Path: l.path, Conflict: l.stage != "0"}
+		if !s.Conflict {
+			s.Recorded = l.commit
+		}
+		subs = append(subs, s)
+	}
+	if len(subs) == 0 {
+		return subs, nil
+	}
+
+	modules, err := r.gitmodules(ctx)
+	if err != nil {
+		return nil, err
+	}
+	var checkedOut []string
+	for i := range subs {
+		s := &subs[i]
+		if m, ok := modules[s.Path]; ok {
+			s.Name, s.URL, s.Registered = m.name, m.url, true
+		}
+		dir := r.submoduleDir(ctx, s.Path)
+		if dir == "" {
+			continue
+		}
+		head, err := submoduleHead(ctx, dir)
+		var ge *Error
+		if errors.As(err, &ge) {
+			// A repository with no commit checked out, such as a clone
+			// that failed half way: nothing to compare.
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		s.Head = head
+		checkedOut = append(checkedOut, s.Path)
+	}
+	// submoduleDir takes any failure for a folder that is not checked out.
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	if len(checkedOut) == 0 {
+		return subs, nil
+	}
+
+	args := append([]string{"status", "--porcelain=v2", "-z", "--untracked-files=all", "--"}, checkedOut...)
+	out, err := r.readOpts(ctx, cmdOpts{literal: true}, args...)
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range parseStatus(out).Files {
+		if i, ok := at[f.Path]; ok && f.Submodule != nil {
+			subs[i].Modified, subs[i].Untracked = f.Submodule.Modified, f.Submodule.Untracked
+		}
+	}
+	return subs, nil
+}
+
+// module is a submodule's entry in .gitmodules.
+type module struct{ name, url string }
+
+// gitmodules reads the work tree's .gitmodules, by each entry's path. Where
+// two entries give the same path, the first is taken. There is none when
+// the file is missing, or is not a regular file: git does not follow a
+// .gitmodules that is a symbolic link either.
+func (r *Repo) gitmodules(ctx context.Context) (map[string]module, error) {
+	fi, err := os.Lstat(filepath.Join(r.Path, ".gitmodules"))
+	if errors.Is(err, fs.ErrNotExist) || err == nil && !fi.Mode().IsRegular() {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	out, err := r.read(ctx, "config", "--file", ".gitmodules", "-z", "--list")
+	if err != nil {
+		return nil, err
+	}
+	// Each entry is submodule.<name>.<key>, a newline and the value. The
+	// name may itself hold dots; the key never does.
+	var names []string
+	paths, urls := map[string]string{}, map[string]string{}
+	for _, rec := range strings.Split(string(out), "\x00") {
+		key, value, _ := strings.Cut(rec, "\n")
+		rest, ok := strings.CutPrefix(key, "submodule.")
+		dot := strings.LastIndexByte(rest, '.')
+		if !ok || dot < 0 {
+			continue
+		}
+		switch name := rest[:dot]; rest[dot+1:] {
+		case "path":
+			if _, seen := paths[name]; !seen {
+				names = append(names, name)
+			}
+			paths[name] = value
+		case "url":
+			urls[name] = value
+		}
+	}
+	modules := map[string]module{}
+	for _, name := range names {
+		if _, dup := modules[paths[name]]; !dup {
+			modules[paths[name]] = module{name: name, url: urls[name]}
+		}
+	}
+	return modules, nil
 }
 
 // nestedRepos lists the untracked directories among paths, or in the whole

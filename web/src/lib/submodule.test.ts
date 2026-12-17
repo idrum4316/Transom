@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { FileStatus } from '../api/types'
-import { isRepo, repoChange, wholeChange } from './submodule'
+import type { FileStatus, Submodule } from '../api/types'
+import { isRepo, repoChange, submoduleNotes, wholeChange } from './submodule'
 
 const file: FileStatus = { path: 'src/a.ts', unstaged: 'modified' }
 const moved: FileStatus = { path: 'vendor/lib', unstaged: 'modified', submodule: { commit: true } }
@@ -56,5 +56,40 @@ describe('wholeChange', () => {
 
   it('lets a submodule whose folder was removed be put back', () => {
     expect(wholeChange({ path: 'vendor/lib', unstaged: 'deleted', submodule: {} }, false)).toBe(true)
+  })
+})
+
+describe('submoduleNotes', () => {
+  const at = (head: string): Submodule => ({ path: 'vendor/lib', registered: true, recorded: 'aaa', head })
+
+  it('says nothing of a submodule at its recorded commit with nothing changed inside', () => {
+    expect(submoduleNotes(at('aaa'))).toEqual([])
+  })
+
+  it('gives the commit checked out beside the recorded one', () => {
+    expect(submoduleNotes(at('bbb'))).toEqual([{ head: 'bbb', recorded: 'aaa' }])
+  })
+
+  it('names changes inside in git status words', () => {
+    expect(submoduleNotes({ ...at('aaa'), modified: true, untracked: true })).toEqual([
+      'modified content',
+      'untracked content',
+    ])
+    expect(submoduleNotes({ ...at('bbb'), untracked: true })).toEqual([
+      { head: 'bbb', recorded: 'aaa' },
+      'untracked content',
+    ])
+  })
+
+  it('marks one not checked out, with no commit to compare', () => {
+    expect(submoduleNotes({ path: 'vendor/lib', registered: true, recorded: 'aaa' })).toEqual(['not checked out'])
+  })
+
+  it('marks one .gitmodules has no entry for', () => {
+    expect(submoduleNotes({ ...at('aaa'), registered: false })).toEqual(['not registered'])
+  })
+
+  it('marks a conflict, which has no recorded commit to compare', () => {
+    expect(submoduleNotes({ ...at('bbb'), recorded: '', conflict: true })).toEqual(['conflict'])
   })
 })

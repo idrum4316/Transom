@@ -3,6 +3,7 @@ package git
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -417,5 +418,149 @@ func TestNestedRepository(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(nested, "n.txt")); err != nil {
 		t.Errorf("the nested repository was touched: %v", err)
+	}
+}
+
+func TestSubmodules(t *testing.T) {
+	f := newSubFixture(t)
+	check := func(what string, want ...Submodule) {
+		t.Helper()
+		if got := must[[]Submodule](t)(f.Submodules(ctx)); !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: submodules =\n %+v\nwant\n %+v", what, got, want)
+		}
+	}
+	lib := Submodule{Path: "vendor/lib", Name: "vendor/lib", URL: f.src, Registered: true, Recorded: f.lib[0], Head: f.lib[0]}
+	check("at the recorded commit", lib)
+
+	moved := lib
+	moved.Head = f.lib[2]
+	f.sub("switch", "-q", "--detach", f.lib[2])
+	check("another commit checked out", moved)
+	f.sub("switch", "-q", "--detach", f.lib[0])
+
+	if err := os.WriteFile(filepath.Join(f.dir, "a.txt"), []byte("mine\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	changed := lib
+	changed.Modified = true
+	check("a tracked file changed inside", changed)
+	if err := os.WriteFile(filepath.Join(f.dir, "u.txt"), []byte("u\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	changed.Untracked = true
+	check("and an untracked file", changed)
+	f.sub("checkout", "-q", "--", "a.txt")
+	changed.Modified = false
+	check("only the untracked file", changed)
+	if err := os.Remove(filepath.Join(f.dir, "u.txt")); err != nil {
+		t.Fatal(err)
+	}
+
+	// A name that is not its path and holds dots, at a path with a space
+	// and an accent. Added, it is listed before it is committed.
+	f.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", "--name", "ui.kit", f.src, "vendor/ui kit é")
+	kit := Submodule{Path: "vendor/ui kit é", Name: "ui.kit", URL: f.src, Registered: true, Recorded: f.lib[2], Head: f.lib[2]}
+	check("a second submodule", lib, kit)
+
+	// A repository added with git add, never made a submodule: listed
+	// first, in index order.
+	nested := filepath.Join(f.Path, "tools", "nested")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	f.gitIn(nested, "init", "-q", "-b", "main")
+	f.gitIn(nested, "commit", "-q", "--allow-empty", "-m", "n")
+	n := f.gitIn(nested, "rev-parse", "HEAD")
+	f.git("add", "tools/nested")
+	check("a repository added with git add", Submodule{Path: "tools/nested", Recorded: n, Head: n}, lib, kit)
+	f.git("rm", "-q", "-f", "--cached", "tools/nested")
+
+	// Not checked out: its folder is empty, as in a fresh clone.
+	f.git("submodule", "deinit", "-q", "-f", "vendor/lib")
+	gone := lib
+	gone.Head = ""
+	check("not checked out", gone, kit)
+}
+
+func TestSubmodulesWithoutGitmodules(t *testing.T) {
+	r := newTestRepo(t)
+	r.commit("base")
+	if got := must[[]Submodule](t)(r.Submodules(ctx)); got == nil || len(got) != 0 {
+		t.Errorf("no submodules: %#v, want an empty list", got)
+	}
+
+	nested := filepath.Join(r.Path, "nested")
+	if err := os.MkdirAll(nested, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	r.gitIn(nested, "init", "-q", "-b", "main")
+	r.gitIn(nested, "commit", "-q", "--allow-empty", "-m", "n")
+	n := r.gitIn(nested, "rev-parse", "HEAD")
+	r.git("add", "nested")
+	r.git("commit", "-q", "-m", "add nested")
+	want := []Submodule{{Path: "nested", Recorded: n, Head: n}}
+	if got := must[[]Submodule](t)(r.Submodules(ctx)); !reflect.DeepEqual(got, want) {
+		t.Errorf("no .gitmodules: %+v, want %+v", got, want)
+	}
+
+	// A .gitmodules that is a symbolic link is not read, as git does not.
+	r.write("elsewhere", "[submodule \"n\"]\n\tpath = nested\n\turl = /x\n")
+	if err := os.Symlink("elsewhere", filepath.Join(r.Path, ".gitmodules")); err != nil {
+		t.Fatal(err)
+	}
+	if got := must[[]Submodule](t)(r.Submodules(ctx)); !reflect.DeepEqual(got, want) {
+		t.Errorf(".gitmodules a symbolic link: %+v, want %+v", got, want)
+	}
+}
+
+func TestSubmoduleConflictListed(t *testing.T) {
+	f := newSubFixture(t)
+	// Each side of a merge moves the submodule to a commit the other lacks.
+	f.sub("commit", "-q", "--allow-empty", "-m", "side")
+	f.git("switch", "-q", "-c", "side")
+	f.git("commit", "-q", "-am", "record side")
+	f.git("switch", "-q", "main")
+	f.sub("switch", "-q", "--detach", f.lib[1])
+	f.git("commit", "-q", "-am", "record lib2")
+	cmd := exec.Command("git", "merge", "-q", "side")
+	cmd.Dir = f.Path
+	if out, err := cmd.CombinedOutput(); err == nil {
+		t.Fatalf("the merge did not stop on a conflict:\n%s", out)
+	}
+	if f.git("ls-files", "--unmerged", "--", "vendor/lib") == "" {
+		t.Fatal("vendor/lib is not conflicted")
+	}
+
+	want := []Submodule{{Path: "vendor/lib", Name: "vendor/lib", URL: f.src, Registered: true, Head: f.lib[1], Conflict: true}}
+	if got := must[[]Submodule](t)(f.Submodules(ctx)); !reflect.DeepEqual(got, want) {
+		t.Errorf("conflicted: %+v, want %+v", got, want)
+	}
+}
+
+// A submodule set up or taken down in a terminal at its recorded commit
+// changes neither git status's output nor the index; the hash must move all
+// the same, or the list of submodules would not follow.
+func TestWorktreeHashFollowsSubmoduleSetup(t *testing.T) {
+	f := newSubFixture(t)
+	hash := func() string { return must[*Status](t)(f.Status(ctx)).WorktreeHash }
+	before := hash()
+	f.git("submodule", "deinit", "-q", "-f", "vendor/lib")
+	deinit := hash()
+	if deinit == before {
+		t.Error("WorktreeHash did not change when the submodule was deinitialised")
+	}
+	f.git("-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init")
+	if hash() == deinit {
+		t.Error("WorktreeHash did not change when the submodule was checked out again")
+	}
+
+	// Set up in two steps: init writes only the config, and update then
+	// checks it out without touching the config.
+	f.git("submodule", "deinit", "-q", "-f", "vendor/lib")
+	f.git("submodule", "init", "-q")
+	initialised := hash()
+	f.git("-c", "protocol.file.allow=always", "submodule", "update", "-q")
+	if hash() == initialised {
+		t.Error("WorktreeHash did not change when an initialised submodule was checked out")
 	}
 }
