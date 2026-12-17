@@ -24,6 +24,12 @@ type FileStatus struct {
 	// Unstaged is the change in the work tree relative to the index.
 	Unstaged string `json:"unstaged,omitempty" ts:"ChangeKind"`
 	Conflict bool   `json:"conflict,omitempty"`
+	// Submodule is set when the path is a submodule, and says what has
+	// changed in its work tree.
+	Submodule *SubmoduleStatus `json:"submodule,omitempty"`
+	// Nested is set on an untracked directory that holds a repository of
+	// its own without being a submodule.
+	Nested bool `json:"nested,omitempty"`
 }
 
 // Status is the state of the working copy.
@@ -70,17 +76,34 @@ func (r *Repo) Status(ctx context.Context) (*Status, error) {
 	h.Write([]byte(st.Head + "\x00" + st.Branch + "\x00"))
 	h.Write(refs)
 	st.RefsHash = hex.EncodeToString(h.Sum(nil))[:16]
-	st.WorktreeHash = r.worktreeHash(out, st)
+	st.WorktreeHash = r.worktreeHash(out, st, r.submoduleHeads(ctx, st.Files))
 	return st, nil
 }
 
+// submoduleHeads names the commit checked out in each submodule that has
+// another one than the index records. Git status reports only that it has,
+// and says the same whichever other commit it is.
+func (r *Repo) submoduleHeads(ctx context.Context, files []FileStatus) string {
+	var b strings.Builder
+	for _, f := range files {
+		if f.Submodule == nil || !f.Submodule.Commit {
+			continue
+		}
+		head, _ := submoduleHead(ctx, filepath.Join(r.Path, filepath.FromSlash(f.Path)))
+		fmt.Fprintf(&b, "%s %s\x00", head, f.Path)
+	}
+	return b.String()
+}
+
 // worktreeHash digests what git status printed, the state outside it that
-// Status reports, and the size and modification time of the index and of
+// Status reports, the commits checked out in submodules (see
+// submoduleHeads), and the size and modification time of the index and of
 // every changed file. The file stats catch an edit to a file that was
 // already modified, which leaves git's output as it was but changes its diff.
-func (r *Repo) worktreeHash(statusOut []byte, st *Status) string {
+func (r *Repo) worktreeHash(statusOut []byte, st *Status, heads string) string {
 	h := sha1.New()
 	h.Write(statusOut)
+	h.Write([]byte(heads))
 	fmt.Fprintf(h, "\x00%s\x00%d\x00%t\x00", st.State, st.LastFetch, st.Truncated)
 	stamp := func(path string) {
 		if fi, err := os.Lstat(path); err == nil {
@@ -176,14 +199,14 @@ func parseStatus(out []byte) *Status {
 			if len(p) < 9 {
 				continue
 			}
-			f = FileStatus{Path: p[8], Staged: changeKind(p[1][0]), Unstaged: changeKind(p[1][1])}
+			f = FileStatus{Path: p[8], Staged: changeKind(p[1][0]), Unstaged: changeKind(p[1][1]), Submodule: parseSubmoduleField(p[2])}
 		case '2':
 			// 2 XY sub mH mI mW hH hI Xscore path NUL origPath
 			p := strings.SplitN(tok, " ", 10)
 			if len(p) < 10 {
 				continue
 			}
-			f = FileStatus{Path: p[9], Staged: changeKind(p[1][0]), Unstaged: changeKind(p[1][1])}
+			f = FileStatus{Path: p[9], Staged: changeKind(p[1][0]), Unstaged: changeKind(p[1][1]), Submodule: parseSubmoduleField(p[2])}
 			if i+1 < len(toks) {
 				i++
 				f.OrigPath = toks[i]
@@ -194,9 +217,15 @@ func parseStatus(out []byte) *Status {
 			if len(p) < 11 {
 				continue
 			}
-			f = FileStatus{Path: p[10], Unstaged: KindModified, Conflict: true}
+			f = FileStatus{Path: p[10], Unstaged: KindModified, Conflict: true, Submodule: parseSubmoduleField(p[2])}
 		case '?':
 			f = FileStatus{Path: tok[2:], Unstaged: KindUntracked}
+			// Listing untracked files one by one, git names a directory
+			// only when it holds a repository of its own, which git does
+			// not look inside.
+			if dir, ok := strings.CutSuffix(f.Path, "/"); ok {
+				f.Path, f.Nested = dir, true
+			}
 		default:
 			continue
 		}

@@ -3,6 +3,7 @@ import type { CommitDetail } from '../api/types'
 import { commitCommands as cc, useRepoCtx, type CommitCtx } from '../commands'
 import { useColorOf, useHeadColor } from '../lanes'
 import { fullDate, initials, plural, reflow, shortHash } from '../lib/format'
+import { isRepo, repoChange } from '../lib/submodule'
 import { useCommit, useCommitBranches, useStatus } from '../queries'
 import { useRepoLinks } from '../repo'
 import { Counts, DiffBars, FileIcon, FilePath, KindChip } from './FileRow'
@@ -128,12 +129,15 @@ export function CommitDetails({ rev, color }: { rev: string; color: string }) {
         </div>
         {commit.files.map((f) => (
           <Link key={f.path} className="f" to={links.diff(commit.hash, f.path)}>
-            <FileIcon />
+            <FileIcon repo={f.submodule} />
             <FilePath path={f.path} oldPath={f.oldPath} />
             <KindChip kind={f.status} />
-            <DiffBars additions={f.additions} deletions={f.deletions} />
-            <span className="mono w-12 flex-none text-right text-label text-muted">
-              <Counts additions={f.additions} deletions={f.deletions} binary={f.binary} />
+            {/* A submodule has no lines to count: its label takes the place of the bars. */}
+            {!f.submodule && <DiffBars additions={f.additions} deletions={f.deletions} />}
+            <span
+              className={`mono flex-none text-right text-label text-muted ${f.submodule ? 'ml-auto' : 'w-12'}`}
+            >
+              <Counts additions={f.additions} deletions={f.deletions} binary={f.binary} submodule={f.submodule} />
             </span>
           </Link>
         ))}
@@ -186,9 +190,9 @@ export function WorkingCopySummary() {
       <div className="flex flex-col gap-1">
         {files.map((f) => (
           <Link key={f.path} className="f" to={links.changes(f.path, !f.unstaged)}>
-            <FileIcon />
+            <FileIcon repo={isRepo(f)} />
             <FilePath path={f.path} oldPath={f.origPath} />
-            <KindChip kind={f.unstaged ?? f.staged} conflict={f.conflict} />
+            <KindChip kind={f.unstaged ?? f.staged} conflict={f.conflict} repo={repoChange(f, !f.unstaged)} />
             <span className="ml-auto flex-none text-small text-muted">{f.staged ? 'staged' : ''}</span>
           </Link>
         ))}

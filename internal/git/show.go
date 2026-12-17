@@ -14,6 +14,9 @@ type FileChange struct {
 	Additions int    `json:"additions"`
 	Deletions int    `json:"deletions"`
 	Binary    bool   `json:"binary,omitempty"`
+	// Submodule is set when the path is a submodule, which has no lines to
+	// count: git counts its commit as one line removed and one added.
+	Submodule bool `json:"submodule,omitempty"`
 }
 
 // CommitDetail is everything the commit panel shows.
@@ -115,7 +118,13 @@ func parseRawNumstat(out []byte) []FileChange {
 			}
 			status := fields[4]
 			i++
-			fc := FileChange{Path: toks[i], Status: changeKind(status[0])}
+			oldMode, newMode := strings.TrimPrefix(fields[0], ":"), fields[1]
+			fc := FileChange{
+				Path:   toks[i],
+				Status: changeKind(status[0]),
+				// On whichever side the path is: a removed one has no new mode.
+				Submodule: newMode == gitlinkMode || (objectID(newMode) == "" && oldMode == gitlinkMode),
+			}
 			if (status[0] == 'R' || status[0] == 'C') && i+1 < len(toks) {
 				i++
 				fc.OldPath, fc.Path = fc.Path, toks[i]
@@ -138,7 +147,7 @@ func parseRawNumstat(out []byte) []FileChange {
 			i += 2
 		}
 		idx, ok := index[path]
-		if !ok {
+		if !ok || files[idx].Submodule {
 			continue
 		}
 		if parts[0] == "-" {

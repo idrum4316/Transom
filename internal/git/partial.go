@@ -65,6 +65,12 @@ func (op lineOp) verb() string {
 	return [...]string{"stage", "unstage", "discard"}[op]
 }
 
+// errSubmoduleLines refuses to take lines of a submodule's diff, which
+// has one line per side naming its commit, not lines of a file.
+func errSubmoduleLines(path string, op lineOp) error {
+	return invalidf("%s is a submodule, which has no lines to %s: it changes as a whole", path, op.verb())
+}
+
 func (r *Repo) applyLines(ctx context.Context, req DiffRequest, version string, sel Lines, op lineOp) error {
 	if version == "" {
 		return invalidf("missing version")
@@ -75,6 +81,9 @@ func (r *Repo) applyLines(ctx context.Context, req DiffRequest, version string, 
 	c, err := r.diffCommand(ctx, req)
 	if err != nil {
 		return err
+	}
+	if c.nested {
+		return errNested(req.Path, "it has no lines to "+op.verb())
 	}
 	if c.conflicted {
 		if op == discardLines {
@@ -92,6 +101,9 @@ func (r *Repo) applyLines(ctx context.Context, req DiffRequest, version string, 
 	d := parseRawDiff(out)
 	if d.version != version {
 		return ErrStale
+	}
+	if d.gitlink {
+		return errSubmoduleLines(req.Path, op)
 	}
 	if d.binary {
 		return invalidf("a binary file can only be %sd whole", op.verb())

@@ -12,9 +12,9 @@ import {
 } from 'react'
 import { Link } from 'react-router'
 import type { DiffTarget } from '../api/client'
-import type { DiffHunk, DiffLine, FileDiff } from '../api/types'
+import type { DiffHunk, DiffLine, FileDiff, SubmoduleDiff } from '../api/types'
 import { hiddenLines, hunkHeader, splitRows } from '../lib/diffrows'
-import { plural, splitPath } from '../lib/format'
+import { plural, relativeDate, shortHash, splitPath } from '../lib/format'
 import { diffKeys, hunkTarget, keyRange, lineKey, lineNumbers, pickedIn, type LineKey } from '../lib/lineselect'
 import { useDiff } from '../queries'
 import { useRepoLinks } from '../repo'
@@ -208,6 +208,115 @@ function Notice({ children }: { children: ReactNode }) {
   return <p className="m-0 px-4 py-6 text-body text-muted">{children}</p>
 }
 
+/** A path or commit within a sentence; monospace sits a step below the text around it. */
+const Mono = ({ children }: { children: ReactNode }) => <span className="mono text-small text-text">{children}</span>
+
+/**
+ * What a submodule's diff shows in place of lines: the commit recorded on
+ * each side, and the commits between them. workTree says it is the diff of
+ * the work tree, which can also find changes to the submodule's own files.
+ */
+function SubmoduleBody({ path, sub, workTree }: { path: string; sub: SubmoduleDiff; workTree?: boolean }) {
+  const name = <Mono>{path}</Mono>
+  const from = sub.old && <Mono>{shortHash(sub.old)}</Mono>
+  const to = sub.new && <Mono>{shortHash(sub.new)}</Mono>
+  const moved = !!sub.old && !!sub.new && sub.old !== sub.new
+  const listed = sub.commits.length
+  const between = [
+    sub.added > 0 && `${plural(sub.added, 'commit')} added`,
+    sub.removed > 0 && `${plural(sub.removed, 'commit')} removed`,
+  ].filter(Boolean)
+  const own = [sub.modified && 'modified content', sub.untracked && 'untracked content'].filter(Boolean)
+
+  return (
+    <div className="flex max-w-[760px] flex-col gap-4 px-4 py-5 text-body">
+      <div className="flex items-start gap-3">
+        <Icon name="folder" size={18} className="mt-px text-muted" />
+        <div className="flex min-w-0 flex-col gap-1">
+          <p className="m-0 font-semibold">
+            {!sub.old ? (
+              <>Submodule added at {to}</>
+            ) : !sub.new ? (
+              <>Submodule removed; it was at {from}</>
+            ) : moved ? (
+              <>
+                Submodule moved from {from} to {to}
+              </>
+            ) : (
+              <>Submodule still at {from}, the commit recorded for it</>
+            )}
+          </p>
+          {moved && between.length > 0 && <p className="m-0 text-small text-muted">{between.join(', ')}</p>}
+        </div>
+      </div>
+
+      {listed > 0 && (
+        <ol className="m-0 flex list-none flex-col border-t border-line p-0" aria-label="Commits between">
+          {sub.commits.map((c) => (
+            <li key={c.hash} className="flex min-h-8 items-center gap-2.5 border-b border-line">
+              <span
+                className={`w-3 flex-none text-center ${c.removed ? 'text-del' : 'text-add'}`}
+                title={c.removed ? 'Removed' : 'Added'}
+              >
+                {c.removed ? '−' : '+'}
+              </span>
+              <span className="mono flex-none text-small text-muted">{shortHash(c.hash)}</span>
+              <span className={`min-w-0 flex-1 truncate${c.removed ? ' text-muted' : ''}`} title={c.subject}>
+                {c.subject}
+              </span>
+              <span className="flex-none text-small text-muted">
+                {c.author} · {relativeDate(c.date)}
+              </span>
+            </li>
+          ))}
+        </ol>
+      )}
+      {sub.added + sub.removed > listed && listed > 0 && (
+        <p className="m-0 text-small text-muted">
+          And {plural(sub.added + sub.removed - listed, 'earlier commit')}.
+        </p>
+      )}
+      {moved && sub.missing && (
+        <p className="m-0 text-muted">
+          The commits in between can’t be listed: {name} isn’t checked out here, or doesn’t have them yet.
+        </p>
+      )}
+      {workTree && moved && (
+        <p className="m-0 text-muted">
+          Staging records {to} as the commit for {name}. Discarding checks out {from} in it again.
+        </p>
+      )}
+      {own.length > 0 && (
+        <p className="m-0 text-muted">
+          {name} {moved ? 'also has' : 'has'} {own.join(' and ')}. Those changes belong to the submodule: open it from
+          the repository menu to review and commit them there.
+        </p>
+      )}
+    </div>
+  )
+}
+
+/** What an untracked directory holding a repository of its own shows instead of a diff. */
+function NestedBody({ path }: { path: string }) {
+  return (
+    <div className="flex max-w-[760px] flex-col gap-3 px-4 py-5 text-body">
+      <div className="flex items-start gap-3">
+        <Icon name="folder" size={18} className="mt-px text-muted" />
+        <p className="m-0 font-semibold">A separate repository inside this one</p>
+      </div>
+      <p className="m-0 text-muted">
+        <Mono>{path}</Mono> has a git repository of its own, so it has no diff here. Transom leaves it out of
+        staging: recorded as it is, it would be a submodule with nowhere to fetch it from, and clones would get an
+        empty folder.
+      </p>
+      <p className="m-0 text-muted">
+        To track it, add it with <Mono>git submodule add</Mono>. To stop seeing it here, list it in{' '}
+        <Mono>.gitignore</Mono>.
+      </p>
+    </div>
+  )
+}
+
 const NONE: ReadonlySet<LineKey> = new Set()
 
 /** The hunks of one file, side by side or unified. */
@@ -217,13 +326,18 @@ export function DiffBody({
   onExpand,
   staging,
   selected = NONE,
+  workTree,
 }: {
   diff: FileDiff
   layout: 'split' | 'unified'
   onExpand?: () => void
   staging?: HunkStaging
   selected?: ReadonlySet<LineKey>
+  /** The diff is of the work tree against the index. */
+  workTree?: boolean
 }) {
+  if (diff.nested) return <NestedBody path={diff.path} />
+  if (diff.submodule) return <SubmoduleBody path={diff.path} sub={diff.submodule} workTree={workTree} />
   if (diff.binary) return <Notice>Binary file — no text diff to show.</Notice>
   if (diff.hunks.length === 0) {
     if (diff.status === 'renamed') return <Notice>Renamed without changes to its contents.</Notice>
@@ -441,7 +555,7 @@ export function DiffPane({ target, subtitle, before, after, onPrev, onNext, live
           </h1>
           <span className="flex min-w-0 items-center gap-1.5 text-small text-muted">{subtitle}</span>
         </div>
-        {diff && !diff.binary && (
+        {diff && !diff.binary && !diff.submodule && !diff.nested && (
           <span className="mono inline-flex gap-1.5 text-small">
             <span className="text-add">+{diff.additions}</span>
             <span className="text-del">−{diff.deletions}</span>
@@ -499,6 +613,7 @@ export function DiffPane({ target, subtitle, before, after, onPrev, onNext, live
             onExpand={full ? undefined : () => setFullFor(id)}
             staging={parts.staging}
             selected={parts.selected}
+            workTree={'scope' in target && target.scope === 'unstaged'}
           />
         ) : query.isError ? (
           <Notice>Could not load this diff: {query.error.message}</Notice>

@@ -97,11 +97,11 @@ export function DiffScreen() {
               aria-current={i === index ? 'page' : undefined}
               style={i === index ? { background: tint(color, 13) } : undefined}
             >
-              <FileIcon />
+              <FileIcon repo={f.submodule} />
               <FilePath path={f.path} oldPath={f.oldPath} />
               <KindChip kind={f.status} />
               <span className="mono ml-auto flex-none text-label font-normal text-muted">
-                <Counts additions={f.additions} deletions={f.deletions} binary={f.binary} />
+                <Counts additions={f.additions} deletions={f.deletions} binary={f.binary} submodule={f.submodule} />
               </span>
             </Link>
           ))}

@@ -60,6 +60,12 @@ type FileDiff struct {
 	// is refused if the file has changed since. Empty when only the file's
 	// name or mode changed.
 	Version string `json:"version,omitempty"`
+	// Submodule is set when the path is a submodule, which has no lines to
+	// show: it is what changed in their place.
+	Submodule *SubmoduleDiff `json:"submodule,omitempty"`
+	// Nested is set on an untracked directory that holds a repository of
+	// its own, which has no diff.
+	Nested bool `json:"nested,omitempty"`
 }
 
 // DiffRequest selects which diff to produce. With Commit set, the commit is
@@ -88,6 +94,13 @@ type diffCommand struct {
 	// untracked is set for a path not in the index, whose unstaged diff is
 	// taken against nothing.
 	untracked bool
+	// gitlink is the commit the index records for a submodule, in a diff of
+	// the work tree. That diff is empty when the submodule has only
+	// untracked files, so its output cannot tell.
+	gitlink string
+	// nested is set for an untracked directory holding a repository of its
+	// own, which has no diff to run.
+	nested bool
 }
 
 func (r *Repo) diffCommand(ctx context.Context, req DiffRequest) (*diffCommand, error) {
@@ -107,8 +120,11 @@ func (r *Repo) diffCommand(ctx context.Context, req DiffRequest) (*diffCommand, 
 		lines = 3
 	}
 	// --full-index puts whole object ids on the index line: the Version.
+	// --submodule=short overrides diff.submodule, which as log or diff
+	// prints a submodule's commits or the diffs of its files instead of the
+	// one line naming its commit, with no header to tell it is a submodule.
 	c := &diffCommand{
-		args: []string{"diff", "--no-color", "--no-ext-diff", "--full-index", "-M", "-U" + strconv.Itoa(lines)},
+		args: []string{"diff", "--no-color", "--no-ext-diff", "--submodule=short", "--full-index", "-M", "-U" + strconv.Itoa(lines)},
 		opts: cmdOpts{maxOutput: maxDiffBytes, literal: true},
 	}
 	if req.IgnoreWhitespace {
@@ -143,17 +159,24 @@ func (r *Repo) diffCommand(ctx context.Context, req DiffRequest) (*diffCommand, 
 	case req.Scope == "unstaged":
 		c.args = append(c.args, "--no-textconv")
 		c.newFile = filepath.Join(r.Path, filepath.FromSlash(req.Path))
-		staged, conflicted, err := r.indexState(ctx, req.Path)
+		entry, err := r.indexState(ctx, req.Path)
 		if err != nil {
 			return nil, err
 		}
+		c.gitlink = entry.gitlink
 		switch {
-		case conflicted:
+		case entry.conflicted:
 			// A plain diff of an unmerged path is a combined diff; show
 			// the work tree against HEAD instead, conflict markers and all.
 			c.args = append(c.args, "HEAD")
 			c.conflicted = true
-		case !staged:
+		case !entry.staged:
+			if fi, err := os.Lstat(c.newFile); err == nil && fi.IsDir() {
+				if _, err := os.Lstat(filepath.Join(c.newFile, ".git")); err != nil {
+					return nil, invalidf("%s is a directory", req.Path)
+				}
+				c.nested = true
+			}
 			c.untracked = true
 			c.args = append(c.args, "--no-index")
 			paths = []string{"--", os.DevNull, req.Path}
@@ -172,6 +195,9 @@ func (r *Repo) Diff(ctx context.Context, req DiffRequest) (*FileDiff, error) {
 	if err != nil {
 		return nil, err
 	}
+	if c.nested {
+		return &FileDiff{Path: req.Path, Status: KindUntracked, Hunks: []DiffHunk{}, Nested: true}, nil
+	}
 	out, err := r.readOpts(ctx, c.opts, c.args...)
 	truncated := errors.Is(err, errTruncated)
 	if err != nil && !truncated {
@@ -184,6 +210,26 @@ func (r *Repo) Diff(ctx context.Context, req DiffRequest) (*FileDiff, error) {
 	}
 	d.Truncated = d.Truncated || truncated
 
+	if d.Submodule == nil && c.gitlink != "" {
+		// The submodule has the recorded commit checked out, so git prints
+		// no index line to mark it as one: nothing at all when it has only
+		// untracked files, and when its files have changes, its commit line
+		// against the same line with "-dirty" added, which parsed as text.
+		d.Hunks, d.Additions, d.Deletions = []DiffHunk{}, 0, 0
+		d.Submodule = &SubmoduleDiff{Old: c.gitlink, New: c.gitlink, Commits: []SubmoduleCommit{}}
+	}
+	if s := d.Submodule; s != nil {
+		if err := r.listSubmoduleCommits(ctx, req.Path, s); err != nil {
+			return nil, err
+		}
+		if req.Scope == "unstaged" {
+			if err := r.submoduleContent(ctx, req.Path, s); err != nil {
+				return nil, err
+			}
+		}
+		return d, nil
+	}
+
 	if !d.Binary && d.Status != KindDeleted && len(d.Hunks) > 0 {
 		switch {
 		case c.newFile != "":
@@ -195,11 +241,21 @@ func (r *Repo) Diff(ctx context.Context, req DiffRequest) (*FileDiff, error) {
 	return d, nil
 }
 
-// indexState reports whether path is in the index and whether it is unmerged.
-func (r *Repo) indexState(ctx context.Context, path string) (staged, conflicted bool, err error) {
+// indexEntry is what the index holds for a path.
+type indexEntry struct {
+	// staged is set when the path is in the index, and conflicted when it
+	// is there unmerged.
+	staged, conflicted bool
+	// gitlink is the commit recorded for the path when it is a submodule.
+	gitlink string
+}
+
+// indexState reports what the index holds for path.
+func (r *Repo) indexState(ctx context.Context, path string) (indexEntry, error) {
+	var e indexEntry
 	out, err := r.readOpts(ctx, cmdOpts{literal: true}, "ls-files", "--stage", "-z", "--", path)
 	if err != nil {
-		return false, false, err
+		return e, err
 	}
 	for _, entry := range strings.Split(string(out), "\x00") {
 		// <mode> <object> <stage>\t<path>
@@ -207,12 +263,33 @@ func (r *Repo) indexState(ctx context.Context, path string) (staged, conflicted 
 		if !ok {
 			continue
 		}
-		staged = true
-		if fields := strings.Fields(meta); len(fields) == 3 && fields[2] != "0" {
-			conflicted = true
+		e.staged = true
+		fields := strings.Fields(meta)
+		if len(fields) != 3 {
+			continue
+		}
+		if fields[2] != "0" {
+			e.conflicted = true
+		} else if fields[0] == gitlinkMode {
+			e.gitlink = fields[1]
 		}
 	}
-	return staged, conflicted, nil
+	return e, nil
+}
+
+// submoduleContent sets s.Modified and s.Untracked from what git status
+// reports of the submodule at path.
+func (r *Repo) submoduleContent(ctx context.Context, path string, s *SubmoduleDiff) error {
+	out, err := r.readOpts(ctx, cmdOpts{literal: true}, "status", "--porcelain=v2", "-z", "--untracked-files=all", "--", path)
+	if err != nil {
+		return err
+	}
+	for _, f := range parseStatus(out).Files {
+		if f.Path == path && f.Submodule != nil {
+			s.Modified, s.Untracked = f.Submodule.Modified, f.Submodule.Untracked
+		}
+	}
+	return nil
 }
 
 func countLines(data []byte) int {
@@ -278,8 +355,11 @@ type rawDiff struct {
 	// version is the pair of object ids on the index line, "old..new".
 	version string
 	// mode is the mode of a created or deleted file.
-	mode  string
-	hunks []rawHunk
+	mode string
+	// gitlink is set when the path is a submodule, whose one line, as git
+	// prints it, names the commit recorded on each side.
+	gitlink bool
+	hunks   []rawHunk
 }
 
 // parseRawDiff reads the unified diff of a single file. Only the first file
@@ -309,7 +389,9 @@ header:
 		case strings.HasPrefix(l, "deleted file mode "):
 			d.status, d.mode = KindDeleted, strings.TrimPrefix(l, "deleted file mode ")
 		case strings.HasPrefix(l, "index "):
-			d.version, _, _ = strings.Cut(strings.TrimPrefix(l, "index "), " ")
+			var mode string
+			d.version, mode, _ = strings.Cut(strings.TrimPrefix(l, "index "), " ")
+			d.gitlink = d.gitlink || mode == gitlinkMode
 		case strings.HasPrefix(l, "rename from "):
 			d.status = KindRenamed
 		case strings.HasPrefix(l, "copy from "):
@@ -318,6 +400,7 @@ header:
 			d.binary = true
 		}
 	}
+	d.gitlink = d.gitlink || d.mode == gitlinkMode
 
 	for i < len(lines) {
 		m := hunkHeader.FindStringSubmatch(lines[i])
@@ -389,6 +472,11 @@ header:
 func parseDiff(data []byte) *FileDiff {
 	raw := parseRawDiff(data)
 	d := &FileDiff{Status: raw.status, Binary: raw.binary, Version: raw.version, Hunks: []DiffHunk{}}
+	if raw.gitlink {
+		old, new, _ := strings.Cut(raw.version, "..")
+		d.Submodule = &SubmoduleDiff{Old: objectID(old), New: objectID(new), Commits: []SubmoduleCommit{}}
+		return d
+	}
 	total := 0
 	for _, rh := range raw.hunks {
 		h := DiffHunk{

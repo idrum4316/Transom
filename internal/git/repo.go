@@ -347,6 +347,13 @@ func (r *Repo) writePaths(ctx context.Context, args ...string) error {
 }
 
 func (r *Repo) writeOpts(ctx context.Context, o cmdOpts, args ...string) (string, error) {
+	return r.writeIn(ctx, r.Path, o, args...)
+}
+
+// writeIn is writeOpts for a command run in dir rather than at the top of
+// the work tree: in a submodule, whose changes this repository's status
+// reports, so the two are serialised together.
+func (r *Repo) writeIn(ctx context.Context, dir string, o cmdOpts, args ...string) (string, error) {
 	select {
 	case r.writeLock <- struct{}{}:
 	case <-ctx.Done():
@@ -354,7 +361,7 @@ func (r *Repo) writeOpts(ctx context.Context, o cmdOpts, args ...string) (string
 	}
 	defer func() { <-r.writeLock }()
 	o.mutating = true
-	out, errb, err := run(ctx, r.Path, o, args...)
+	out, errb, err := run(ctx, dir, o, args...)
 	if err != nil {
 		return "", err
 	}

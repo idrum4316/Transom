@@ -6,6 +6,7 @@ import type { FileStatus } from '../api/types'
 import { tint } from '../lib/colors'
 import { plural, stateLabel } from '../lib/format'
 import { modKey } from '../lib/platform'
+import { isRepo, repoChange, wholeChange } from '../lib/submodule'
 import { useHeadColor } from '../lanes'
 import { useStatus } from '../queries'
 import { useRepo, useRepoLinks } from '../repo'
@@ -176,23 +177,31 @@ export function ChangesScreen() {
   const conflicts = files.filter((f) => f.conflict).length
   const state = status?.state ?? ''
 
-  const rowMenu = (e: Entry) => (): MenuEntry[] => [
-    e.staged
-      ? { label: 'Unstage', icon: 'minus', onSelect: () => actions.unstage([e.file.path]) }
-      : { label: 'Stage', icon: 'plus', onSelect: () => actions.stage([e.file.path]) },
-    !e.staged && {
-      label: 'Discard changes…',
-      icon: 'undo',
-      danger: true,
-      onSelect: () => actions.discard([e.file]),
-    },
-    'separator',
-    { label: 'Copy path', icon: 'copy', onSelect: () => actions.copy(e.file.path, 'path') },
-  ]
+  // Rows that cannot be staged or discarded whole (see wholeChange) offer
+  // neither; their diff says why.
+  const rowMenu = (e: Entry) => (): MenuEntry[] => {
+    const whole = wholeChange(e.file, e.staged)
+    return [
+      whole &&
+        (e.staged
+          ? { label: 'Unstage', icon: 'minus', onSelect: () => actions.unstage([e.file.path]) }
+          : { label: 'Stage', icon: 'plus', onSelect: () => actions.stage([e.file.path]) }),
+      whole &&
+        !e.staged && {
+          label: 'Discard changes…',
+          icon: 'undo',
+          danger: true,
+          onSelect: () => actions.discard([e.file]),
+        },
+      whole && 'separator',
+      { label: 'Copy path', icon: 'copy', onSelect: () => actions.copy(e.file.path, 'path') },
+    ]
+  }
 
   const row = (e: Entry) => {
     const isCurrent = e === current
     const kind = e.staged ? e.file.staged : e.file.unstaged
+    const whole = wholeChange(e.file, e.staged)
     return (
       <WithContextMenu key={(e.staged ? 's:' : 'u:') + e.file.path} entries={rowMenu(e)}>
         <div
@@ -205,14 +214,16 @@ export function ChangesScreen() {
             to={links.changes(e.file.path, e.staged)}
             replace
             aria-current={isCurrent ? 'page' : undefined}
-            onDoubleClick={() => (e.staged ? actions.unstage([e.file.path]) : actions.stage([e.file.path]))}
+            onDoubleClick={
+              whole ? () => (e.staged ? actions.unstage([e.file.path]) : actions.stage([e.file.path])) : undefined
+            }
           >
-            <FileIcon />
+            <FileIcon repo={isRepo(e.file)} />
             <FilePath path={e.file.path} oldPath={e.file.origPath} />
-            <KindChip kind={kind} conflict={e.file.conflict} />
+            <KindChip kind={kind} conflict={e.file.conflict} repo={repoChange(e.file, e.staged)} />
           </Link>
           <span className="inline-flex flex-none gap-0.5">
-            {e.staged ? (
+            {!whole ? null : e.staged ? (
               <RowButton icon="minus" label="Unstage" onClick={() => actions.unstage([e.file.path])} />
             ) : (
               <>
@@ -311,21 +322,22 @@ export function ChangesScreen() {
           onNext={index < all.length - 1 ? () => go(all[index + 1]) : undefined}
           back={back}
           extra={
-            current.staged ? (
+            !wholeChange(current.file, current.staged) ? undefined : current.staged ? (
               <button className="tb" onClick={() => actions.unstage([current.file.path])}>
                 <Icon name="minus" />
-                Unstage file
+                {current.file.submodule ? 'Unstage submodule' : 'Unstage file'}
               </button>
             ) : (
               <button className="tb" onClick={() => actions.stage([current.file.path])}>
                 <Icon name="plus" />
-                Stage file
+                {current.file.submodule ? 'Stage submodule' : 'Stage file'}
               </button>
             )
           }
           staging={
             // A conflicted file's diff is against HEAD, with the markers in it: it is staged whole.
-            current.file.conflict
+            // A submodule or nested repository has no lines to pick.
+            current.file.conflict || isRepo(current.file)
               ? undefined
               : {
                   verb: current.staged ? 'Unstage' : 'Stage',
