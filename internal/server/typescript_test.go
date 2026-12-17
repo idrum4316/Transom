@@ -43,6 +43,7 @@ Regenerate with "make types" after changing them.`,
 	g.Type(git.Commit{})
 	g.Type(git.CommitDetail{})
 	g.Type(git.FileDiff{})
+	g.Type(git.Submodule{})
 	g.Type(Change{})
 	g.Type(ActionResult{})
 	g.Type(Job{})

@@ -97,9 +97,12 @@ func (r *Repo) submoduleHeads(ctx context.Context, files []FileStatus) string {
 
 // worktreeHash digests what git status printed, the state outside it that
 // Status reports, the commits checked out in submodules (see
-// submoduleHeads), and the size and modification time of the index and of
-// every changed file. The file stats catch an edit to a file that was
-// already modified, which leaves git's output as it was but changes its diff.
+// submoduleHeads), and the size and modification time of the index, of the
+// repository's config and of every changed file. The file stats catch an
+// edit to a file that was already modified, which leaves git's output as it
+// was but changes its diff. The config's catch a submodule set up or taken
+// down (git submodule update --init, or deinit), which changes neither the
+// output nor the index.
 func (r *Repo) worktreeHash(statusOut []byte, st *Status, heads string) string {
 	h := sha1.New()
 	h.Write(statusOut)
@@ -113,6 +116,7 @@ func (r *Repo) worktreeHash(statusOut []byte, st *Status, heads string) string {
 		}
 	}
 	stamp(filepath.Join(r.gitDir, "index"))
+	stamp(filepath.Join(r.commonDir, "config"))
 	for _, f := range st.Files {
 		stamp(filepath.Join(r.Path, filepath.FromSlash(f.Path)))
 	}

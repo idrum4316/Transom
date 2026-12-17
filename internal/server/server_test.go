@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"strings"
 	"testing"
@@ -329,6 +330,47 @@ func TestAPI(t *testing.T) {
 }
 
 // A failure the client handles specially carries a code beside git's message.
+func TestSubmodulesAPI(t *testing.T) {
+	f := newFixture(t, "")
+	list := func() string {
+		t.Helper()
+		code, body, _ := f.do("GET", "/api/repos/"+f.id+"/submodules", "")
+		if code != http.StatusOK {
+			t.Fatalf("GET submodules: %d %s", code, body)
+		}
+		return body
+	}
+	if got := list(); got != "[]" {
+		t.Errorf("no submodules: %s, want []", got)
+	}
+
+	run := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", args...)
+		cmd.Dir = dir
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	src := t.TempDir()
+	run(src, "init", "-q", "-b", "main")
+	run(src, "commit", "-q", "--allow-empty", "-m", "lib")
+	lib := run(src, "rev-parse", "HEAD")
+	// Git refuses to clone a local path for a submodule unless told to.
+	run(f.repo, "-c", "protocol.file.allow=always", "submodule", "add", "-q", src, "vendor/my lib")
+
+	var got []git.Submodule
+	if err := json.Unmarshal([]byte(list()), &got); err != nil {
+		t.Fatal(err)
+	}
+	want := []git.Submodule{{Path: "vendor/my lib", Name: "vendor/my lib", URL: src, Registered: true, Recorded: lib, Head: lib}}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("submodules = %+v, want %+v", got, want)
+	}
+}
+
 func TestErrorCode(t *testing.T) {
 	f := newFixture(t, "")
 	base := "/api/repos/" + f.id

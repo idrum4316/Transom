@@ -37,6 +37,8 @@ export const keys = {
   diff: (id: string, target: DiffTarget, opts: DiffOptions) =>
     ['repo', id, 'diff', 'scope' in target ? 'worktree' : 'commit', target, opts] as const,
   worktreeDiffs: (id: string) => ['repo', id, 'diff', 'worktree'] as const,
+  /** The submodule list, under the status hashes it was loaded at; see useSubmodules. */
+  submodules: (id: string, at: string) => ['repo', id, 'submodules', at] as const,
 }
 
 const refreshKeys: Record<Refresh, (id: string) => readonly unknown[]> = {
@@ -227,4 +229,23 @@ export function useDiff(target: DiffTarget, opts: DiffOptions, live: boolean) {
     refetchInterval: live && !feedLive ? DIFF_POLL_MS : false,
     staleTime: live ? 0 : Infinity,
   })
+}
+
+/**
+ * Every submodule and its state. Each load is kept under the status hashes
+ * it was loaded at, so the list is loaded again whenever worktreeHash or
+ * refsHash moves: after an action, or a change made in a terminal that the
+ * change feed (or polling) reported.
+ */
+export function useSubmodules() {
+  const repoId = useRepoId()
+  const status = useStatus()
+  const at = status ? `${status.refsHash} ${status.worktreeHash}` : ''
+  return useQuery({
+    queryKey: keys.submodules(repoId, at),
+    queryFn: ({ signal }) => api.submodules(repoId, signal),
+    enabled: !!status,
+    staleTime: Infinity,
+    placeholderData: keepPreviousData,
+  }).data
 }

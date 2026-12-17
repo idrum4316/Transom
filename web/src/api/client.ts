@@ -12,6 +12,7 @@ import type {
   Refs,
   RepoInfo,
   Status,
+  Submodule,
 } from './types'
 import type { ActionBodies, ActionName, JobAction } from './actions'
 
@@ -118,6 +119,9 @@ export const api = {
     if (opts.full) q.set('full', '1')
     return request<FileDiff>(repoPath(repo, '/diff?' + q), { signal })
   },
+
+  /** Every submodule, and what is checked out in each. */
+  submodules: (repo: string, signal?: AbortSignal) => request<Submodule[]>(repoPath(repo, '/submodules'), { signal }),
 
   action: <K extends ActionName>(repo: string, name: K, body: ActionBodies[K]) =>
     request<ActionResponse<K>>(repoPath(repo, '/' + name), post(body)),

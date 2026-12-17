@@ -340,6 +340,44 @@ export interface FileDiff {
 }
 
 /**
+ * Submodule is a path for which the index records a commit, and the state
+ * of what is checked out there.
+ */
+export interface Submodule {
+  path: string
+  /**
+   * Name and URL are its entry in .gitmodules, found by its path. Both
+   * are empty when it has none.
+   */
+  name?: string
+  url?: string
+  /**
+   * Registered is set when .gitmodules has an entry for it. Without one
+   * it is a repository someone ran git add on: its commit is recorded,
+   * but nobody else can fetch it.
+   */
+  registered: boolean
+  /**
+   * Recorded is the commit the index records for it; empty while it is
+   * conflicted.
+   */
+  recorded: string
+  /**
+   * Head is the commit checked out in it; empty when it is not checked
+   * out, as in a fresh clone.
+   */
+  head?: string
+  /** Conflict is set when a merge left it unmerged. */
+  conflict?: boolean
+  /**
+   * Modified is set when its tracked files have changes, and Untracked
+   * when it has untracked files.
+   */
+  modified?: boolean
+  untracked?: boolean
+}
+
+/**
  * Change is one event of GET /api/repos/{repo}/events. Its hashes are those
  * of the repository's Status at the time: a client whose Status carries
  * different ones should load it again.
