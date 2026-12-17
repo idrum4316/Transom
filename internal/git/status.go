@@ -5,8 +5,10 @@ import (
 	"crypto/sha1"
 	"encoding/hex"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -76,7 +78,7 @@ func (r *Repo) Status(ctx context.Context) (*Status, error) {
 	h.Write([]byte(st.Head + "\x00" + st.Branch + "\x00"))
 	h.Write(refs)
 	st.RefsHash = hex.EncodeToString(h.Sum(nil))[:16]
-	st.WorktreeHash = r.worktreeHash(out, st, r.submoduleHeads(ctx, st.Files))
+	st.WorktreeHash = r.worktreeHash(out, st, r.submoduleHeads(ctx, st.Files)+r.submoduleCheckouts(ctx))
 	return st, nil
 }
 
@@ -95,18 +97,36 @@ func (r *Repo) submoduleHeads(ctx context.Context, files []FileStatus) string {
 	return b.String()
 }
 
+// submoduleCheckouts says of each submodule in .gitmodules whether its
+// folder holds a checkout, by its .git entry: git submodule update puts one
+// there and deinit takes it away. When the submodule is at its recorded
+// commit, neither changes git status's output or the index, and an update
+// after a separate git submodule init leaves the config as it was too.
+func (r *Repo) submoduleCheckouts(ctx context.Context) string {
+	modules, _ := r.gitmodules(ctx)
+	var b strings.Builder
+	for _, path := range slices.Sorted(maps.Keys(modules)) {
+		// Only whether it is there and what it is: the time of a .git
+		// directory moves whenever git writes inside it.
+		kind := "-"
+		if fi, err := os.Lstat(filepath.Join(r.Path, filepath.FromSlash(path), ".git")); err == nil {
+			kind = fi.Mode().Type().String()
+		}
+		fmt.Fprintf(&b, "%s %s\x00", kind, path)
+	}
+	return b.String()
+}
+
 // worktreeHash digests what git status printed, the state outside it that
-// Status reports, the commits checked out in submodules (see
-// submoduleHeads), and the size and modification time of the index, of the
-// repository's config and of every changed file. The file stats catch an
+// Status reports, the state of submodules it leaves out (see
+// submoduleHeads and submoduleCheckouts), and the size and modification
+// time of the index and of every changed file. The file stats catch an
 // edit to a file that was already modified, which leaves git's output as it
-// was but changes its diff. The config's catch a submodule set up or taken
-// down (git submodule update --init, or deinit), which changes neither the
-// output nor the index.
-func (r *Repo) worktreeHash(statusOut []byte, st *Status, heads string) string {
+// was but changes its diff.
+func (r *Repo) worktreeHash(statusOut []byte, st *Status, submodules string) string {
 	h := sha1.New()
 	h.Write(statusOut)
-	h.Write([]byte(heads))
+	h.Write([]byte(submodules))
 	fmt.Fprintf(h, "\x00%s\x00%d\x00%t\x00", st.State, st.LastFetch, st.Truncated)
 	stamp := func(path string) {
 		if fi, err := os.Lstat(path); err == nil {
@@ -116,7 +136,6 @@ func (r *Repo) worktreeHash(statusOut []byte, st *Status, heads string) string {
 		}
 	}
 	stamp(filepath.Join(r.gitDir, "index"))
-	stamp(filepath.Join(r.commonDir, "config"))
 	for _, f := range st.Files {
 		stamp(filepath.Join(r.Path, filepath.FromSlash(f.Path)))
 	}

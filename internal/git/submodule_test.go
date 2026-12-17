@@ -537,9 +537,9 @@ func TestSubmoduleConflictListed(t *testing.T) {
 	}
 }
 
-// A submodule set up or taken down in a terminal changes neither git
-// status's output nor the index, only the repository's config; the hash
-// must move all the same, or the list of submodules would not follow.
+// A submodule set up or taken down in a terminal at its recorded commit
+// changes neither git status's output nor the index; the hash must move all
+// the same, or the list of submodules would not follow.
 func TestWorktreeHashFollowsSubmoduleSetup(t *testing.T) {
 	f := newSubFixture(t)
 	hash := func() string { return must[*Status](t)(f.Status(ctx)).WorktreeHash }
@@ -552,5 +552,15 @@ func TestWorktreeHashFollowsSubmoduleSetup(t *testing.T) {
 	f.git("-c", "protocol.file.allow=always", "submodule", "update", "-q", "--init")
 	if hash() == deinit {
 		t.Error("WorktreeHash did not change when the submodule was checked out again")
+	}
+
+	// Set up in two steps: init writes only the config, and update then
+	// checks it out without touching the config.
+	f.git("submodule", "deinit", "-q", "-f", "vendor/lib")
+	f.git("submodule", "init", "-q")
+	initialised := hash()
+	f.git("-c", "protocol.file.allow=always", "submodule", "update", "-q")
+	if hash() == initialised {
+		t.Error("WorktreeHash did not change when an initialised submodule was checked out")
 	}
 }
