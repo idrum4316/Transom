@@ -3,11 +3,26 @@
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
 
-.PHONY: build web types test lint dev demo clean
+.PHONY: build build-linux-arm64 build-windows build-windows-arm64 build-all web types test lint dev demo clean
 
 ## build: build the frontend, then the binary with it embedded (./transom)
 build: web
 	CGO_ENABLED=0 go build -trimpath -ldflags "$(LDFLAGS)" -o transom .
+
+## build-linux-arm64: the same binary for arm64 Linux (./transom-linux-arm64)
+build-linux-arm64: web
+	CGO_ENABLED=0 GOOS=linux GOARCH=arm64 go build -trimpath -ldflags "$(LDFLAGS)" -o transom-linux-arm64 .
+
+## build-windows: the same binary for 64-bit Windows (./transom.exe)
+build-windows: web
+	CGO_ENABLED=0 GOOS=windows GOARCH=amd64 go build -trimpath -ldflags "$(LDFLAGS)" -o transom.exe .
+
+## build-windows-arm64: the same binary for arm64 Windows (./transom-windows-arm64.exe)
+build-windows-arm64: web
+	CGO_ENABLED=0 GOOS=windows GOARCH=arm64 go build -trimpath -ldflags "$(LDFLAGS)" -o transom-windows-arm64.exe .
+
+## build-all: the Linux and Windows binaries, amd64 and arm64
+build-all: build build-linux-arm64 build-windows build-windows-arm64
 
 ## web: build the frontend into web/dist
 web: types web/node_modules
@@ -46,7 +61,7 @@ demo:
 
 ## clean: remove build output
 clean:
-	rm -f transom
+	rm -f transom transom-linux-arm64 transom.exe transom-windows-arm64.exe
 	find web/dist -mindepth 1 ! -name .gitkeep -delete
 
 help:
