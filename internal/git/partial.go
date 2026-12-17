@@ -106,7 +106,7 @@ func (r *Repo) applyLines(ctx context.Context, req DiffRequest, version string, 
 		return errSubmoduleLines(req.Path, op)
 	}
 	if d.binary {
-		return invalidf("a binary file can only be %sd whole", op.verb())
+		return invalidf("a binary file has no lines to %s: it changes as a whole", op.verb())
 	}
 	// Discarding is unstaging from the work tree instead of the index: both
 	// take the picked changes back off the diff's new side.
