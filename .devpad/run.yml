@@ -1,8 +1,8 @@
 # Run configurations for devpad's Run panel: build, test, and run the app.
 # Docs: /docs/projects#run-configurations
 configurations:
-  # Frontend build, then the Linux binaries with it embedded: ./transom
-  # (amd64) and ./transom-linux-arm64.
+  # Frontend build, then the Linux binaries with it embedded: ./transom for
+  # this machine (amd64 in this workspace) and ./transom-linux-arm64.
   build:
     run: make build build-linux-arm64
 

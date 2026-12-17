@@ -17,11 +17,21 @@ make build        # frontend, then ./transom with it embedded
 make test         # Go and frontend tests
 ```
 
-Cross-compile for the server from another machine in the usual way:
+To build for another platform, use one of the cross-build targets. Each
+scopes `GOOS`/`GOARCH` to the `go build` it runs, so the rest of the build
+still runs natively:
 
 ```sh
-GOOS=linux GOARCH=arm64 make build
+make build-linux           # ./transom-linux-amd64
+make build-linux-arm64     # ./transom-linux-arm64
+make build-windows         # ./transom.exe
+make build-windows-arm64   # ./transom-windows-arm64.exe
+make build-all             # all four of them
 ```
+
+Note that `GOOS=linux GOARCH=arm64 make build` does not work: the exported
+`GOARCH` reaches the `types` prerequisite too, whose test binary then
+cannot run on this machine.
 
 ## Run
 
