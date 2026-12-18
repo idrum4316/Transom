@@ -431,6 +431,58 @@ func TestGraphView(t *testing.T) {
 	}
 }
 
+// A view that names its refs one by one can name more than fit on a command
+// line: here, every tag of all branches but a hidden one.
+func TestGraphViewManyRefs(t *testing.T) {
+	r := newTestRepo(t)
+	r.commit("base")
+	r.git("switch", "-q", "-c", "topic")
+	r.commit("topic work")
+	r.git("switch", "-q", "--detach", "main")
+	tagged := r.commit("tagged only")
+	r.git("switch", "-q", "main")
+	r.commit("main work")
+
+	// About 3 MB of ref names, past Linux's usual 2 MB for a command line.
+	packed := r.git("rev-parse", "--git-path", "packed-refs")
+	if !filepath.IsAbs(packed) {
+		packed = filepath.Join(r.Path, packed)
+	}
+	if _, err := os.Stat(packed); err == nil {
+		t.Fatal("packed-refs exists already")
+	}
+	var b strings.Builder
+	b.WriteString("# pack-refs with: peeled\n")
+	// Each part of a name stays short enough to be a file name, which git
+	// looks for before reading packed-refs.
+	long := strings.Repeat(strings.Repeat("t", 99)+"/", 5)
+	for i := range 6000 {
+		fmt.Fprintf(&b, "%s refs/tags/%s%d\n", tagged, long, i)
+	}
+	if err := os.WriteFile(packed, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	view := GraphView{Hide: []string{"topic"}}
+	var subjects []string
+	for _, c := range must[[]Commit](t)(r.Log(ctx, LogOptions{View: view})) {
+		subjects = append(subjects, c.Subject)
+	}
+	sort.Strings(subjects)
+	if got := strings.Join(subjects, ", "); got != "base, main work, tagged only" {
+		t.Errorf("log = %s", got)
+	}
+	if found := must[[]Commit](t)(r.Log(ctx, LogOptions{View: view, Query: "tagged"})); len(found) != 1 || found[0].Hash != tagged {
+		t.Errorf("search = %+v", found)
+	}
+	if !must[bool](t)(r.InGraph(ctx, tagged, view)) {
+		t.Error("InGraph(tagged) = false")
+	}
+	if must[bool](t)(r.InGraph(ctx, r.git("rev-parse", "topic"), view)) {
+		t.Error("InGraph(topic) = true")
+	}
+}
+
 func TestSearch(t *testing.T) {
 	r := newTestRepo(t)
 	r.write("docs/guide.md", "x\n")

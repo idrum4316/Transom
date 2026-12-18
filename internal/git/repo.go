@@ -267,11 +267,11 @@ const maxRecord = 4 << 20
 // stream runs a query and hands its NUL-separated records to fn one at a
 // time, stopping git as soon as fn returns false. It suits searches over a
 // long history that usually find what they need near the start.
-func (r *Repo) stream(ctx context.Context, fn func(record string) bool, args ...string) error {
+func (r *Repo) stream(ctx context.Context, o cmdOpts, fn func(record string) bool, args ...string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	cmd, waited := command(ctx, r.Path, cmdOpts{}, args)
+	cmd, waited := command(ctx, r.Path, o, args)
 	var errb bytes.Buffer
 	cmd.Stderr = &errb
 	stdout, err := cmd.StdoutPipe()

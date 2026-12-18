@@ -72,15 +72,15 @@ func (r *Repo) Log(ctx context.Context, o LogOptions) ([]Commit, error) {
 	if err != nil {
 		return nil, err
 	}
-	if revs == nil {
+	if revs.empty() {
 		return []Commit{}, nil
 	}
 	if q := strings.TrimSpace(o.Query); q != "" {
 		return r.search(ctx, q, revs, o.Limit, !o.SkipPaths)
 	}
-	args := []string{"log", "--date-order", "--decorate=full", "-z", "--format=" + logFormat,
-		"-n", strconv.Itoa(o.Limit), "--skip=" + strconv.Itoa(max(o.Skip, 0))}
-	out, err := r.read(ctx, append(args, revs...)...)
+	args, opts := revs.command([]string{"log", "--date-order", "--decorate=full", "-z", "--format=" + logFormat,
+		"-n", strconv.Itoa(o.Limit), "--skip=" + strconv.Itoa(max(o.Skip, 0))}, cmdOpts{})
+	out, err := r.readOpts(ctx, opts, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -94,11 +94,12 @@ func (r *Repo) InGraph(ctx context.Context, rev string, v GraphView) (bool, erro
 		return false, err
 	}
 	revs, err := r.logRevs(ctx, v)
-	if err != nil || revs == nil {
+	if err != nil || revs.empty() {
 		return false, err
 	}
 	// This lists the commit unless one of the view's refs reaches it.
-	out, err := r.read(ctx, append([]string{"rev-list", "-n1", rev + "^{commit}", "--not"}, revs...)...)
+	args, opts := revs.not().command([]string{"rev-list", "-n1", rev + "^{commit}"}, cmdOpts{})
+	out, err := r.readOpts(ctx, opts, args...)
 	if err != nil {
 		return false, err
 	}
@@ -149,23 +150,59 @@ func (r *Repo) graphRefs(ctx context.Context) ([]graphRef, error) {
 	return refs, nil
 }
 
-// logRevs builds the revision arguments for a view's log; nil means there
-// are no commits to show.
-func (r *Repo) logRevs(ctx context.Context, v GraphView) ([]string, error) {
+// revisions are where a log starts. Every branch, remote branch and tag
+// is named by options on git's command line. Refs named one by one go to
+// git on its standard input instead, as there may be more of them than a
+// command line holds: every tag but those a hidden branch has, say. The
+// zero value starts nowhere, so there are no commits to show.
+type revisions struct {
+	// opts go on the command line.
+	opts []string
+	// refs are full ref names, or HEAD, read from standard input.
+	refs []string
+}
+
+func (v revisions) empty() bool { return len(v.opts) == 0 && len(v.refs) == 0 }
+
+// not is what reaches none of the commits the revisions reach.
+func (v revisions) not() revisions {
+	var n revisions
+	if len(v.opts) > 0 {
+		n.opts = append([]string{"--not"}, v.opts...)
+	}
+	for _, ref := range v.refs {
+		n.refs = append(n.refs, "^"+ref)
+	}
+	return n
+}
+
+// command adds the revisions to a git command's arguments, and their
+// standard input to its options. Each call gets its own input, so the
+// result runs once.
+func (v revisions) command(args []string, o cmdOpts) ([]string, cmdOpts) {
+	if len(v.refs) > 0 {
+		args = append(args, "--stdin")
+		o.stdin = strings.NewReader(strings.Join(v.refs, "\n") + "\n")
+	}
+	return append(args, v.opts...), o
+}
+
+// logRevs works out where a view's log starts.
+func (r *Repo) logRevs(ctx context.Context, v GraphView) (revisions, error) {
 	scope := v.Scope
 	switch scope {
 	case "":
 		scope = ScopeAll
 	case ScopeAll, ScopeLocal, ScopeCurrent, ScopeAuto:
 	default:
-		return nil, invalidf("bad scope %q", v.Scope)
+		return revisions{}, invalidf("bad scope %q", v.Scope)
 	}
 	for _, ref := range v.Show {
 		if !strings.HasPrefix(ref, "refs/") {
-			return nil, invalidf("bad ref %q", ref)
+			return revisions{}, invalidf("bad ref %q", ref)
 		}
 		if err := checkRev(ref); err != nil {
-			return nil, err
+			return revisions{}, err
 		}
 	}
 	if scope == ScopeAll && len(v.Hide) == 0 {
@@ -174,7 +211,7 @@ func (r *Repo) logRevs(ctx context.Context, v GraphView) ([]string, error) {
 
 	refs, err := r.graphRefs(ctx)
 	if err != nil {
-		return nil, err
+		return revisions{}, err
 	}
 	if scope == ScopeAuto {
 		branches := 0
@@ -202,12 +239,12 @@ func (r *Repo) logRevs(ctx context.Context, v GraphView) ([]string, error) {
 	// Only refs that exist are passed on: they can vanish between the
 	// browser listing them and asking for their history, and nothing else
 	// from the request reaches git this way.
-	var revs []string
+	var revs revisions
 	added := map[string]bool{}
 	add := func(ref string) {
 		if exists[ref] && !added[ref] {
 			added[ref] = true
-			revs = append(revs, ref)
+			revs.refs = append(revs.refs, ref)
 		}
 	}
 	isLocal := func(ref string) bool { return strings.HasPrefix(ref, "refs/heads/") }
@@ -248,7 +285,7 @@ func (r *Repo) logRevs(ctx context.Context, v GraphView) ([]string, error) {
 	// A detached HEAD is on no branch, but is always shown. An attached one
 	// is its branch, which may have been hidden.
 	if !attached && r.hasHead(ctx) {
-		revs = append(revs, "HEAD")
+		revs.refs = append(revs.refs, "HEAD")
 	}
 	for _, ref := range v.Show {
 		add(ref)
@@ -256,21 +293,18 @@ func (r *Repo) logRevs(ctx context.Context, v GraphView) ([]string, error) {
 	return revs, nil
 }
 
-// allRevs are the revision arguments for every branch, remote branch and
-// tag; nil when the repository has no commits.
-func (r *Repo) allRevs(ctx context.Context) ([]string, error) {
-	revs := []string{"--branches", "--remotes", "--tags"}
+// allRevs start from every branch, remote branch and tag, and HEAD; they
+// are empty when the repository has no commits.
+func (r *Repo) allRevs(ctx context.Context) (revisions, error) {
+	opts := []string{"--branches", "--remotes", "--tags"}
 	if r.hasHead(ctx) {
-		return append(revs, "HEAD"), nil
+		return revisions{opts: append(opts, "HEAD")}, nil
 	}
 	out, err := r.read(ctx, "for-each-ref", "--count=1", "--format=%(refname)", "refs/heads", "refs/remotes", "refs/tags")
-	if err != nil {
-		return nil, err
+	if err != nil || strings.TrimSpace(string(out)) == "" {
+		return revisions{}, err
 	}
-	if strings.TrimSpace(string(out)) == "" {
-		return nil, nil
-	}
-	return revs, nil
+	return revisions{opts: opts}, nil
 }
 
 func parseLog(out []byte) []Commit {
@@ -331,7 +365,7 @@ func parseDecorations(s string) (refs []Ref, head bool) {
 const pathSearchBudget = 3 * time.Second
 
 // search finds commits by metadata and, when paths is set, by touched path.
-func (r *Repo) search(ctx context.Context, q string, revs []string, limit int, paths bool) ([]Commit, error) {
+func (r *Repo) search(ctx context.Context, q string, revs revisions, limit int, paths bool) ([]Commit, error) {
 	format := []string{"--decorate=full", "-z", "--format=" + logFormat}
 
 	// The path search runs alongside. It asks for no particular order, so
@@ -344,9 +378,9 @@ func (r *Repo) search(ctx context.Context, q string, revs []string, limit int, p
 		pathMatches <- nil
 	} else {
 		go func() {
-			args := append([]string{"log", "-n", strconv.Itoa(limit)}, format...)
-			args = append(append(args, revs...), "--", ":(icase,glob)**/*"+escapeGlob(q)+"*")
-			out, err := r.readOpts(pctx, cmdOpts{partial: true}, args...)
+			args, opts := revs.command(append([]string{"log", "-n", strconv.Itoa(limit)}, format...), cmdOpts{partial: true})
+			args = append(args, "--", ":(icase,glob)**/*"+escapeGlob(q)+"*")
+			out, err := r.readOpts(pctx, opts, args...)
 			found := parseLog(out)
 			switch {
 			case err == nil:
@@ -365,7 +399,8 @@ func (r *Repo) search(ctx context.Context, q string, revs []string, limit int, p
 	needle := strings.ToLower(q)
 	seen := map[string]bool{}
 	matches := []Commit{}
-	err := r.stream(ctx, func(rec string) bool {
+	args, opts := revs.command(append([]string{"log"}, format...), cmdOpts{})
+	err := r.stream(ctx, opts, func(rec string) bool {
 		c, ok := parseLogRecord(rec)
 		if ok && (strings.HasPrefix(c.Hash, needle) ||
 			strings.Contains(strings.ToLower(c.Subject), needle) ||
@@ -375,7 +410,7 @@ func (r *Repo) search(ctx context.Context, q string, revs []string, limit int, p
 			seen[c.Hash] = true
 		}
 		return len(matches) < limit
-	}, append(append([]string{"log"}, format...), revs...)...)
+	}, args...)
 	if err != nil {
 		return nil, err
 	}
