@@ -12,3 +12,6 @@ jobs:
       npm run lint
       npm test
     timeout: 10m
+  cross-build:
+    run: make build-all
+    timeout: 15m

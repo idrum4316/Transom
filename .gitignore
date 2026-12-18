@@ -1,5 +1,10 @@
 # Build output
 /transom
+/transom-linux-amd64
+/transom-linux-arm64
+/transom.exe
+/transom-windows-amd64.exe
+/transom-windows-arm64.exe
 /web/dist/*
 !/web/dist/.gitkeep
 
