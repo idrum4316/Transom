@@ -4,7 +4,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import type { Commit } from '../../api/types'
 import { commitCommands as cc, menuEntries, useRepoCtx } from '../../commands'
 import { useColorOf, useHeadColor } from '../../lanes'
-import { graphWidth, ROW_HEIGHT } from '../../lib/graph'
+import { COL_WIDTH, foldLayout, graphWidth, ROW_HEIGHT } from '../../lib/graph'
 import { useRefs } from '../../queries'
 import { CommitGraph } from '../CommitGraph'
 import { renderEntries, type MenuEntry } from '../Menu'
@@ -15,6 +15,8 @@ import { useScrollMemory } from './useScrollMemory'
 
 const HEADER_HEIGHT = 32
 const MAX_GRAPH_WIDTH = 300
+/** Columns that fit in the widest graph; past them, lanes share the last. */
+const MAX_GRAPH_COLUMNS = Math.floor(MAX_GRAPH_WIDTH / COL_WIDTH) - 1
 
 interface Props {
   history: HistoryRows
@@ -95,7 +97,8 @@ export function CommitTable({ history, selected, inGraph, onSelect, scrollKey, f
       cc.copyHash,
     ])
 
-  const gw = layout ? Math.min(MAX_GRAPH_WIDTH, Math.max(100, graphWidth(layout.columns))) : 36
+  const graph = useMemo(() => layout && foldLayout(layout, MAX_GRAPH_COLUMNS), [layout])
+  const gw = graph ? Math.max(100, graphWidth(graph.columns)) : 36
   const padTop = items.length > 0 ? items[0].start - HEADER_HEIGHT : 0
   const padBottom = items.length > 0 ? virtualizer.getTotalSize() - items[items.length - 1].end : 0
 
@@ -134,7 +137,20 @@ export function CommitTable({ history, selected, inGraph, onSelect, scrollKey, f
               </colgroup>
               <thead>
                 <tr>
-                  <th scope="col">{layout ? 'Graph' : ''}</th>
+                  <th scope="col">
+                    {graph && 'Graph'}
+                    {graph && graph.folded > 0 && (
+                      <span
+                        className="cnt ml-1.5"
+                        title={
+                          `The graph needs ${graph.folded - 1} more columns than fit, so its last one ` +
+                          `holds ${graph.folded} lanes. Show fewer branches to see them apart.`
+                        }
+                      >
+                        +{graph.folded - 1}
+                      </span>
+                    )}
+                  </th>
                   <th scope="col">Description</th>
                   <th scope="col">Author</th>
                   <th scope="col">Date</th>
@@ -181,9 +197,9 @@ export function CommitTable({ history, selected, inGraph, onSelect, scrollKey, f
                 )}
               </tbody>
             </table>
-            {layout && rows.length > 0 && (
+            {graph && rows.length > 0 && (
               <CommitGraph
-                layout={layout}
+                layout={graph}
                 kinds={kinds}
                 first={firstVisible}
                 last={lastVisible}

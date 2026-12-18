@@ -85,7 +85,8 @@ In both modes, writes are accepted only from transom's own pages.
   the current branch, hide branches or add others, search by message,
   author, hash or file path, and page through long histories. Repositories
   with more than 50 branches start out on local branches; the choice is
-  remembered per repository.
+  remembered per repository. When the graph is still too wide, the lanes
+  that do not fit share its last column, drawn in grey.
 - **Commit details** — message, author, parents, changed files with line
   counts. Cherry-pick, revert, branch, tag, check out or reset from a commit.
 - **Diffs** — side by side or unified, with whitespace changes hidden on

@@ -15,6 +15,8 @@ export interface GraphNode {
   row: number
   col: number
   color: string
+  /** In the shared last column of a folded graph. */
+  folded?: boolean
 }
 
 export interface GraphEdge {
@@ -28,6 +30,8 @@ export interface GraphEdge {
   via: number
   color: string
   dashed: boolean
+  /** Travels down the shared last column of a folded graph. */
+  folded?: boolean
 }
 
 export interface GraphLine {
@@ -38,6 +42,8 @@ export interface GraphLine {
   end: number
   /** True when the line continues below the loaded commits. */
   open: boolean
+  /** Stands for every line in the shared last column of a folded graph, over these rows. */
+  folded?: boolean
 }
 
 export interface GraphLayout {
@@ -160,6 +166,45 @@ export function layoutGraph(commits: GraphCommit[], opts: LayoutOptions): GraphL
   })
 
   return { nodes, edges, lines: lines.filter((l) => l.start >= 0), columns }
+}
+
+export interface FoldedLayout extends GraphLayout {
+  /** How many columns share the last one; 0 when the graph fits. */
+  folded: number
+}
+
+/**
+ * Fits a layout into `max` columns. When it needs more, every column from
+ * the last on is drawn as that one: their lanes run together there, so the
+ * edges and bands down it are marked folded, while their commits keep the
+ * colour of their branch. Edges still curve out to the lanes they join, so
+ * where those branches start and end stays visible.
+ */
+export function foldLayout(layout: GraphLayout, max: number): FoldedLayout {
+  if (layout.columns <= max) return { ...layout, folded: 0 }
+  const last = max - 1
+  const fold = (col: number) => Math.min(col, last)
+
+  const nodes = layout.nodes.map((n) => (n.col < last ? n : { ...n, col: last, folded: true }))
+  const edges = layout.edges.map((e) =>
+    Math.max(e.c1, e.c2, e.via) < last
+      ? e
+      : { ...e, c1: fold(e.c1), c2: fold(e.c2), via: fold(e.via), folded: e.via >= last },
+  )
+  // The lines in the shared column become one band per stretch of rows
+  // they cover between them.
+  const lines = layout.lines.filter((l) => l.col < last)
+  let band: GraphLine | undefined
+  for (const l of layout.lines.filter((l) => l.col >= last).sort((a, b) => a.start - b.start)) {
+    if (band && l.start <= band.end + 1) {
+      band.end = Math.max(band.end, l.end)
+      band.open ||= l.open
+    } else {
+      band = { ...l, col: last, folded: true }
+      lines.push(band)
+    }
+  }
+  return { nodes, edges, lines, columns: max, folded: layout.columns - last }
 }
 
 /** Geometry shared by the graph and the table rows it overlays. */
