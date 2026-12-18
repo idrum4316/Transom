@@ -6,8 +6,8 @@ configurations:
   build:
     run: make build build-linux-arm64
 
-  # The Windows binaries with the frontend embedded: ./transom.exe (amd64)
-  # and ./transom-windows-arm64.exe.
+  # The Windows binaries with the frontend embedded:
+  # ./transom-windows-amd64.exe and ./transom-windows-arm64.exe.
   build-windows:
     run: make build-windows build-windows-arm64
 

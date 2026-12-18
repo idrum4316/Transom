@@ -22,9 +22,10 @@ scopes `GOOS`/`GOARCH` to the `go build` it runs, so the rest of the build
 still runs natively:
 
 ```sh
+make build                 # ./transom for this machine (./transom.exe on Windows)
 make build-linux           # ./transom-linux-amd64
 make build-linux-arm64     # ./transom-linux-arm64
-make build-windows         # ./transom.exe
+make build-windows         # ./transom-windows-amd64.exe
 make build-windows-arm64   # ./transom-windows-arm64.exe
 make build-all             # all four of them
 ```
