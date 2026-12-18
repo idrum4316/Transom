@@ -72,9 +72,6 @@ interface RepoContextValue {
   palette: { open: boolean; prefix: string }
   openPalette: (prefix?: string) => void
   closePalette: () => void
-  /** Local branches hidden from the history graph. */
-  hidden: ReadonlySet<string>
-  toggleBranch: (name: string) => void
 }
 
 const RepoContext = createContext<RepoContextValue | null>(null)
@@ -218,18 +215,10 @@ export function RepoProvider({ repoId, repos, children }: { repoId: string; repo
 
   const [dialog, setDialog] = useState<DialogState | null>(null)
   const [palette, setPalette] = useState({ open: false, prefix: '' })
-  const [hidden, setHidden] = useState<ReadonlySet<string>>(new Set())
 
   const openPalette = useCallback((prefix = '') => setPalette({ open: true, prefix }), [])
   const closePalette = useCallback(() => setPalette((p) => ({ ...p, open: false })), [])
   const closeDialog = useCallback(() => setDialog(null), [])
-  const toggleBranch = useCallback((name: string) => {
-    setHidden((prev) => {
-      const next = new Set(prev)
-      if (!next.delete(name)) next.add(name)
-      return next
-    })
-  }, [])
 
   const value = useMemo<RepoContextValue>(
     () => ({
@@ -246,8 +235,6 @@ export function RepoProvider({ repoId, repos, children }: { repoId: string; repo
       palette,
       openPalette,
       closePalette,
-      hidden,
-      toggleBranch,
     }),
     [
       repoId,
@@ -261,8 +248,6 @@ export function RepoProvider({ repoId, repos, children }: { repoId: string; repo
       palette,
       openPalette,
       closePalette,
-      hidden,
-      toggleBranch,
     ],
   )
 

@@ -12,6 +12,8 @@ export type MenuEntry =
       disabled?: boolean
       /** Shown checked or unchecked; omit for a plain item. */
       checked?: boolean
+      /** With checked: one choice of several, so picking it closes the menu. */
+      radio?: boolean
       hint?: ReactNode
     }
   | { heading: string }
@@ -52,7 +54,7 @@ function renderEntries(entries: MenuEntry[], M: typeof ContextMenu | typeof Drop
         disabled={e.disabled}
         onSelect={(ev) => {
           // Checkable items keep the menu open so several can be toggled.
-          if (e.checked !== undefined) ev.preventDefault()
+          if (e.checked !== undefined && !e.radio) ev.preventDefault()
           e.onSelect()
         }}
       >

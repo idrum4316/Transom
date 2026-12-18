@@ -6,6 +6,8 @@ import type {
   ErrorCode,
   ErrorResponse,
   FileDiff,
+  GraphScope,
+  InGraph,
   Job,
   Meta,
   OK,
@@ -68,10 +70,29 @@ function post(body: unknown): RequestInit {
 
 const repoPath = (repo: string, rest: string) => `/repos/${encodeURIComponent(repo)}${rest}`
 
+/** Which refs the history graph follows; see GraphView in internal/git. */
+export interface GraphView {
+  /** 'auto' leaves it to the server, which picks Refs.defaultScope. */
+  scope: GraphScope | 'auto'
+  /** Local branches left out, with the remote branches they track. */
+  hide: readonly string[]
+  /** Branches, remote branches or tags added to the scope, by full name. */
+  show: readonly string[]
+}
+
+/** Puts a view into a query; with none, the server follows every ref. */
+function setView(q: URLSearchParams, view: GraphView | undefined) {
+  if (!view) return
+  q.set('scope', view.scope)
+  for (const name of view.hide) q.append('hide', name)
+  for (const ref of view.show) q.append('show', ref)
+}
+
 export interface LogParams {
   limit: number
   skip?: number
-  refs?: string[]
+  /** The refs to follow; every ref when omitted. */
+  view?: GraphView
   q?: string
   /** Set to false to search commit metadata only, which is much faster. */
   paths?: boolean
@@ -92,7 +113,7 @@ export const api = {
 
   log: (repo: string, p: LogParams, signal?: AbortSignal) => {
     const q = new URLSearchParams({ limit: String(p.limit), skip: String(p.skip ?? 0) })
-    for (const ref of p.refs ?? []) q.append('ref', ref)
+    setView(q, p.view)
     if (p.q) q.set('q', p.q)
     if (p.paths === false) q.set('paths', '0')
     return request<Commit[]>(repoPath(repo, '/log?' + q), { signal })
@@ -100,6 +121,13 @@ export const api = {
 
   commit: (repo: string, rev: string, signal?: AbortSignal) =>
     request<CommitDetail>(repoPath(repo, '/commits/' + encodeURIComponent(rev)), { signal }),
+
+  /** Whether a commit is in the history a view follows. */
+  inGraph: (repo: string, rev: string, view: GraphView, signal?: AbortSignal) => {
+    const q = new URLSearchParams()
+    setView(q, view)
+    return request<InGraph>(repoPath(repo, '/commits/' + encodeURIComponent(rev) + '/in-graph?' + q), { signal })
+  },
 
   /** Branches containing a commit. Slow in large repositories, hence separate. */
   commitBranches: (repo: string, rev: string, signal?: AbortSignal) =>

@@ -82,6 +82,13 @@ type OK struct {
 	OK bool `json:"ok"`
 }
 
+// InGraph answers GET /api/repos/{repo}/commits/{rev}/in-graph, which takes
+// the same scope, hide and show parameters as the log.
+type InGraph struct {
+	// InGraph is set when the commit is in the history those refs reach.
+	InGraph bool `json:"inGraph"`
+}
+
 // ErrorResponse is the body of every response with an error status.
 type ErrorResponse struct {
 	// Error explains the failure; for a git failure it is git's own message.

@@ -3,6 +3,8 @@ import { colX, edgePath, ROW_HEIGHT, rowY, type GraphLayout } from '../lib/graph
 
 /** How far a branch's band reaches past its first and last commit. */
 const BAND_PAD = 14
+/** Colour of the lanes that share the last column of a folded graph. */
+const FOLDED = 'var(--muted)'
 
 export type NodeKind = 'commit' | 'merge' | 'head' | 'wip'
 
@@ -19,7 +21,8 @@ interface Props {
 /**
  * The commit graph, drawn as one SVG laid over the first column of the
  * history table. Each branch line gets a translucent band — its territory —
- * with the edges and commit nodes on top.
+ * with the edges and commit nodes on top. In a folded graph the lanes that
+ * share the last column are grey, and their commits small.
  */
 export const CommitGraph = memo(function CommitGraph({ layout, kinds, first, last, width, top }: Props) {
   const rows = layout.nodes.length
@@ -51,7 +54,7 @@ export const CommitGraph = memo(function CommitGraph({ layout, kinds, first, las
             width={18}
             height={bottom - y}
             rx={9}
-            fill={l.color}
+            fill={l.folded ? FOLDED : l.color}
             opacity={0.1}
             stroke="none"
           />
@@ -61,14 +64,25 @@ export const CommitGraph = memo(function CommitGraph({ layout, kinds, first, las
       {layout.edges.map((e, i) => {
         if (e.r2 < from || e.r1 > to) return null
         return (
-          <path key={`e${i}`} d={edgePath(e)} stroke={e.color} strokeDasharray={e.dashed ? '2 4' : undefined} />
+          <path
+            key={`e${i}`}
+            d={edgePath(e)}
+            stroke={e.folded ? FOLDED : e.color}
+            strokeOpacity={e.folded ? 0.6 : undefined}
+            strokeDasharray={e.dashed ? '2 4' : undefined}
+          />
         )
       })}
 
       {layout.nodes.slice(from, to + 1).map((n) => {
         const cx = colX(n.col)
         const cy = rowY(n.row)
-        switch (kinds[n.row]) {
+        const kind = kinds[n.row]
+        // HEAD and the uncommitted changes keep their markers in the shared column.
+        if (n.folded && (kind === 'commit' || kind === 'merge')) {
+          return <circle key={n.row} cx={cx} cy={cy} r={4} fill={n.color} stroke="var(--panel)" />
+        }
+        switch (kind) {
           case 'wip':
             return (
               <circle

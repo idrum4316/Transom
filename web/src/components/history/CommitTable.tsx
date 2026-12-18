@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import type { Commit } from '../../api/types'
 import { commitCommands as cc, menuEntries, useRepoCtx } from '../../commands'
 import { useColorOf, useHeadColor } from '../../lanes'
-import { graphWidth, ROW_HEIGHT } from '../../lib/graph'
+import { plural } from '../../lib/format'
+import { COL_WIDTH, foldLayout, graphWidth, ROW_HEIGHT } from '../../lib/graph'
 import { useRefs } from '../../queries'
 import { CommitGraph } from '../CommitGraph'
 import { renderEntries, type MenuEntry } from '../Menu'
@@ -15,10 +16,17 @@ import { useScrollMemory } from './useScrollMemory'
 
 const HEADER_HEIGHT = 32
 const MAX_GRAPH_WIDTH = 300
+/** Columns that fit in the widest graph; past them, lanes share the last. */
+const MAX_GRAPH_COLUMNS = Math.floor(MAX_GRAPH_WIDTH / COL_WIDTH) - 1
 
 interface Props {
   history: HistoryRows
   selected: string
+  /**
+   * Whether the selected commit, when it is not loaded, is in the history
+   * further down; undefined while that is being asked.
+   */
+  inGraph: boolean | undefined
   onSelect: (hash: string) => void
   /** Identifies the list whose scroll position is remembered across visits. */
   scrollKey: string
@@ -34,7 +42,7 @@ interface Props {
  * moves the selection with the arrow keys and offers a context menu per
  * commit.
  */
-export function CommitTable({ history, selected, onSelect, scrollKey, fileCount, children }: Props) {
+export function CommitTable({ history, selected, inGraph, onSelect, scrollKey, fileCount, children }: Props) {
   const { rows, rowIndex, layout, kinds, log } = history
   const refs = useRefs()
   const colorOf = useColorOf()
@@ -64,7 +72,7 @@ export function CommitTable({ history, selected, onSelect, scrollKey, fileCount,
   }, [hasNextPage, isFetchingNextPage, fetchNextPage, lastVisible, rows.length])
 
   const scrollMemory = useScrollMemory(scrollKey, selected, history, virtualizer)
-  useRevealCommit(selected, history, virtualizer, scrollMemory.keeps)
+  useRevealCommit(selected, inGraph, scrollKey, history, virtualizer, scrollMemory.keeps)
 
   function onKeyDown(e: KeyboardEvent) {
     const step = e.key === 'ArrowDown' || e.key === 'j' ? 1 : e.key === 'ArrowUp' || e.key === 'k' ? -1 : 0
@@ -90,7 +98,8 @@ export function CommitTable({ history, selected, onSelect, scrollKey, fileCount,
       cc.copyHash,
     ])
 
-  const gw = layout ? Math.min(MAX_GRAPH_WIDTH, Math.max(100, graphWidth(layout.columns))) : 36
+  const graph = useMemo(() => layout && foldLayout(layout, MAX_GRAPH_COLUMNS), [layout])
+  const gw = graph ? Math.max(100, graphWidth(graph.columns)) : 36
   const padTop = items.length > 0 ? items[0].start - HEADER_HEIGHT : 0
   const padBottom = items.length > 0 ? virtualizer.getTotalSize() - items[items.length - 1].end : 0
 
@@ -129,7 +138,20 @@ export function CommitTable({ history, selected, onSelect, scrollKey, fileCount,
               </colgroup>
               <thead>
                 <tr>
-                  <th scope="col">{layout ? 'Graph' : ''}</th>
+                  <th scope="col">
+                    {graph && 'Graph'}
+                    {graph && graph.folded > 0 && (
+                      <span
+                        className="cnt ml-1.5"
+                        title={
+                          `The graph needs ${plural(graph.folded - 1, 'more column')} than fit, so its last one ` +
+                          `holds ${graph.folded} lanes. Show fewer branches to see them apart.`
+                        }
+                      >
+                        +{graph.folded - 1}
+                      </span>
+                    )}
+                  </th>
                   <th scope="col">Description</th>
                   <th scope="col">Author</th>
                   <th scope="col">Date</th>
@@ -176,9 +198,9 @@ export function CommitTable({ history, selected, onSelect, scrollKey, fileCount,
                 )}
               </tbody>
             </table>
-            {layout && rows.length > 0 && (
+            {graph && rows.length > 0 && (
               <CommitGraph
-                layout={layout}
+                layout={graph}
                 kinds={kinds}
                 first={firstVisible}
                 last={lastVisible}

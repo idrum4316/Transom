@@ -43,6 +43,20 @@ const (
 // RefTypes lists every Ref constant.
 var RefTypes = []string{RefHead, RefRemote, RefTag}
 
+// Values of GraphView.Scope and Refs.DefaultScope: which branches the
+// history graph follows.
+const (
+	ScopeAll     = "all"
+	ScopeLocal   = "local"
+	ScopeCurrent = "current"
+	// ScopeAuto is the repository's DefaultScope. Requests may ask for it;
+	// responses never carry it, so GraphScopes leaves it out.
+	ScopeAuto = "auto"
+)
+
+// GraphScopes lists every Scope constant a response may carry.
+var GraphScopes = []string{ScopeAll, ScopeLocal, ScopeCurrent}
+
 // Values of DiffLine.Kind.
 const (
 	LineContext = "ctx"

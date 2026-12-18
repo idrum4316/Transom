@@ -3,9 +3,11 @@ package git
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"sort"
 	"strings"
 	"testing"
 )
@@ -260,11 +262,13 @@ func TestLogRefsAndCommit(t *testing.T) {
 	if page := must[[]Commit](t)(r.Log(ctx, LogOptions{Limit: 2, Skip: 3})); len(page) != 1 || page[0].Hash != base {
 		t.Errorf("page = %+v", page)
 	}
-	only := must[[]Commit](t)(r.Log(ctx, LogOptions{Refs: []string{"refs/heads/topic", "refs/heads/vanished"}}))
+	only := must[[]Commit](t)(r.Log(ctx, LogOptions{View: GraphView{
+		Scope: ScopeLocal, Hide: []string{"main"}, Show: []string{"refs/heads/vanished"},
+	}}))
 	if len(only) != 2 || only[0].Hash != topic {
 		t.Errorf("filtered log = %+v", only)
 	}
-	if _, err := r.Log(ctx, LogOptions{Refs: []string{"--all"}}); !errors.Is(err, ErrInvalid) {
+	if _, err := r.Log(ctx, LogOptions{View: GraphView{Show: []string{"--all"}}}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("option smuggled as a ref: err = %v", err)
 	}
 
@@ -321,6 +325,161 @@ func TestLogRefsAndCommit(t *testing.T) {
 	branches := must[[]string](t)(r.Containing(ctx, topic))
 	if strings.Join(branches, ",") != "main,topic" {
 		t.Errorf("containing = %v", branches)
+	}
+}
+
+func TestGraphView(t *testing.T) {
+	r := newTestRepo(t)
+	r.commit("base")
+	origin := t.TempDir()
+	r.gitIn(origin, "init", "-q", "--bare", "-b", "main")
+	r.git("remote", "add", "origin", origin)
+	r.git("push", "-q", "-u", "origin", "main")
+
+	// topic tracks origin/topic, which has a commit topic has not fetched.
+	r.git("switch", "-q", "-c", "topic")
+	r.commit("topic work")
+	r.git("push", "-q", "-u", "origin", "topic")
+	other := t.TempDir()
+	r.gitIn(other, "clone", "-q", origin, ".")
+	r.gitIn(other, "switch", "-q", "topic")
+	r.gitIn(other, "commit", "-q", "--allow-empty", "-m", "their topic work")
+	r.gitIn(other, "push", "-q", "origin", "topic")
+	// theirs exists only on the remote.
+	r.gitIn(other, "switch", "-q", "-c", "theirs", "main")
+	r.gitIn(other, "commit", "-q", "--allow-empty", "-m", "their branch")
+	r.gitIn(other, "push", "-q", "origin", "theirs")
+	r.git("fetch", "-q", "origin")
+	theirs := r.git("rev-parse", "origin/theirs")
+
+	// A tag on a commit no branch has.
+	r.git("switch", "-q", "--detach", "main")
+	r.commit("tagged only")
+	r.git("tag", "v1")
+	r.git("switch", "-q", "main")
+	r.commit("main work")
+
+	subjects := func(v GraphView) string {
+		t.Helper()
+		var s []string
+		for _, c := range must[[]Commit](t)(r.Log(ctx, LogOptions{View: v})) {
+			s = append(s, c.Subject)
+		}
+		sort.Strings(s)
+		return strings.Join(s, ", ")
+	}
+	for _, tc := range []struct {
+		name string
+		view GraphView
+		want string
+	}{
+		{"all", GraphView{}, "base, main work, tagged only, their branch, their topic work, topic work"},
+		{"auto in a small repository", GraphView{Scope: ScopeAuto}, "base, main work, tagged only, their branch, their topic work, topic work"},
+		{"local and what it tracks", GraphView{Scope: ScopeLocal}, "base, main work, their topic work, topic work"},
+		{"local, one hidden with its upstream", GraphView{Scope: ScopeLocal, Hide: []string{"topic"}}, "base, main work"},
+		{"all but a hidden branch", GraphView{Hide: []string{"topic"}}, "base, main work, tagged only, their branch"},
+		{"current", GraphView{Scope: ScopeCurrent, Hide: []string{"main"}}, "base, main work"},
+		{"current and a remote branch", GraphView{Scope: ScopeCurrent, Show: []string{"refs/remotes/origin/theirs"}}, "base, main work, their branch"},
+		{"local and a tag", GraphView{Scope: ScopeLocal, Hide: []string{"topic"}, Show: []string{"refs/tags/v1"}}, "base, main work, tagged only"},
+	} {
+		if got := subjects(tc.view); got != tc.want {
+			t.Errorf("%s: log = %s, want %s", tc.name, got, tc.want)
+		}
+	}
+	if _, err := r.Log(ctx, LogOptions{View: GraphView{Scope: "everything"}}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("bad scope: err = %v", err)
+	}
+
+	for _, tc := range []struct {
+		view GraphView
+		want bool
+	}{
+		{GraphView{}, true},
+		{GraphView{Scope: ScopeLocal}, false},
+		{GraphView{Scope: ScopeLocal, Show: []string{"refs/remotes/origin/theirs"}}, true},
+	} {
+		if got := must[bool](t)(r.InGraph(ctx, theirs, tc.view)); got != tc.want {
+			t.Errorf("InGraph(theirs, %+v) = %v, want %v", tc.view, got, tc.want)
+		}
+	}
+	if _, err := r.InGraph(ctx, "--all", GraphView{}); !errors.Is(err, ErrInvalid) {
+		t.Errorf("option as a revision: err = %v", err)
+	}
+
+	// A detached HEAD is followed in every scope.
+	r.git("switch", "-q", "--detach", "v1")
+	if got := subjects(GraphView{Scope: ScopeCurrent}); got != "base, tagged only" {
+		t.Errorf("detached, current: log = %s", got)
+	}
+	if got := subjects(GraphView{Scope: ScopeLocal, Hide: []string{"topic"}}); got != "base, main work, tagged only" {
+		t.Errorf("detached, local: log = %s", got)
+	}
+	r.git("switch", "-q", "main")
+
+	// With many branches the graph starts out on local ones.
+	if s := must[*Refs](t)(r.Refs(ctx)).DefaultScope; s != ScopeAll {
+		t.Errorf("default scope with few branches = %q", s)
+	}
+	for i := range manyBranches {
+		r.git("update-ref", fmt.Sprintf("refs/remotes/origin/many-%d", i), theirs)
+	}
+	if s := must[*Refs](t)(r.Refs(ctx)).DefaultScope; s != ScopeLocal {
+		t.Errorf("default scope with many branches = %q", s)
+	}
+	if got := subjects(GraphView{Scope: ScopeAuto}); got != "base, main work, their topic work, topic work" {
+		t.Errorf("auto in a big repository: log = %s", got)
+	}
+}
+
+// A view that names its refs one by one can name more than fit on a command
+// line: here, every tag of all branches but a hidden one.
+func TestGraphViewManyRefs(t *testing.T) {
+	r := newTestRepo(t)
+	r.commit("base")
+	r.git("switch", "-q", "-c", "topic")
+	r.commit("topic work")
+	r.git("switch", "-q", "--detach", "main")
+	tagged := r.commit("tagged only")
+	r.git("switch", "-q", "main")
+	r.commit("main work")
+
+	// About 3 MB of ref names, past Linux's usual 2 MB for a command line.
+	packed := r.git("rev-parse", "--git-path", "packed-refs")
+	if !filepath.IsAbs(packed) {
+		packed = filepath.Join(r.Path, packed)
+	}
+	if _, err := os.Stat(packed); err == nil {
+		t.Fatal("packed-refs exists already")
+	}
+	var b strings.Builder
+	b.WriteString("# pack-refs with: peeled\n")
+	// Each part of a name stays short enough to be a file name, which git
+	// looks for before reading packed-refs.
+	long := strings.Repeat(strings.Repeat("t", 99)+"/", 5)
+	for i := range 6000 {
+		fmt.Fprintf(&b, "%s refs/tags/%s%d\n", tagged, long, i)
+	}
+	if err := os.WriteFile(packed, []byte(b.String()), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	view := GraphView{Hide: []string{"topic"}}
+	var subjects []string
+	for _, c := range must[[]Commit](t)(r.Log(ctx, LogOptions{View: view})) {
+		subjects = append(subjects, c.Subject)
+	}
+	sort.Strings(subjects)
+	if got := strings.Join(subjects, ", "); got != "base, main work, tagged only" {
+		t.Errorf("log = %s", got)
+	}
+	if found := must[[]Commit](t)(r.Log(ctx, LogOptions{View: view, Query: "tagged"})); len(found) != 1 || found[0].Hash != tagged {
+		t.Errorf("search = %+v", found)
+	}
+	if !must[bool](t)(r.InGraph(ctx, tagged, view)) {
+		t.Error("InGraph(tagged) = false")
+	}
+	if must[bool](t)(r.InGraph(ctx, r.git("rev-parse", "topic"), view)) {
+		t.Error("InGraph(topic) = true")
 	}
 }
 

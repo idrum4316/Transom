@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { edgePath, layoutGraph, type GraphCommit } from './graph'
+import { edgePath, foldLayout, layoutGraph, type GraphCommit } from './graph'
 
 const opts = {
   colorFor: (hash: string) => ({ a3: 'violet', '5d': 'teal', '9f': 'blue', '41': 'amber' })[hash],
@@ -116,5 +116,39 @@ describe('layoutGraph edge cases', () => {
     )
     expect(g.nodes.map((n) => n.col)).toEqual([0, 0, 1, 2])
     expect(g.edges).toHaveLength(3)
+  })
+})
+
+describe('foldLayout', () => {
+  // Six one-commit branches off the root beside the trunk: seven columns.
+  const wide: GraphCommit[] = [
+    { hash: 'm', parents: ['root'] },
+    ...[0, 1, 2, 3, 4, 5].map((i) => ({ hash: `b${i}`, parents: ['root'] })),
+    { hash: 'root', parents: [] },
+  ]
+  const g = layoutGraph(wide, { ...opts, trunk: 'm' })
+
+  it('leaves a graph that fits alone', () => {
+    expect(g.columns).toBe(7)
+    const f = foldLayout(g, 7)
+    expect(f.folded).toBe(0)
+    expect(f.nodes).toBe(g.nodes)
+  })
+
+  it('draws the columns that do not fit as the last one', () => {
+    const f = foldLayout(g, 4)
+    expect(f.columns).toBe(4)
+    expect(f.folded).toBe(4)
+    expect(f.nodes.map((n) => n.col)).toEqual([0, 1, 2, 3, 3, 3, 3, 0])
+    expect(f.nodes.map((n) => n.folded ?? false)).toEqual([false, false, false, true, true, true, true, false])
+    // Commits keep their colour; only what runs down the shared column is folded.
+    expect(f.nodes[4].color).toBe(g.nodes[4].color)
+    expect(f.edges.find((e) => e.r1 === 2)).toEqual(g.edges.find((e) => e.r1 === 2))
+    expect(f.edges.find((e) => e.r1 === 5)).toMatchObject({ c1: 3, via: 3, c2: 0, folded: true })
+  })
+
+  it('gives the shared column one band for the rows its lines cover', () => {
+    const bands = foldLayout(g, 4).lines.filter((l) => l.folded)
+    expect(bands).toEqual([expect.objectContaining({ col: 3, start: 3, end: 6 })])
   })
 })

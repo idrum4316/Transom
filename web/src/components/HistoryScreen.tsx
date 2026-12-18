@@ -2,14 +2,16 @@ import { useCallback, useEffect } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useCommitColors, useHeadColor } from '../lanes'
 import { plural } from '../lib/format'
-import { useStatus } from '../queries'
+import { useInGraph, useStatus } from '../queries'
 import { useRepoLinks } from '../repo'
 import { useRepoId } from '../repoId'
 import { CommitDetails, WorkingCopySummary } from './CommitDetails'
 import { CommitTable } from './history/CommitTable'
 import { rememberVisit } from './history/lastSearch'
 import { LaneFilter } from './history/LaneFilter'
-import { rowHash, useHistoryRows, useRefFilter, WIP } from './history/useHistoryRows'
+import { OutsideGraph } from './history/OutsideGraph'
+import { useGraphView } from './history/useGraphView'
+import { rowHash, useHistoryRows, WIP } from './history/useHistoryRows'
 import { Icon } from './Icon'
 import { Sidebar } from './Sidebar'
 
@@ -24,8 +26,8 @@ export function HistoryScreen() {
   const q = params.get('q') ?? ''
   const selectedParam = params.get('commit')
 
-  const refFilter = useRefFilter()
-  const history = useHistoryRows(refFilter, q)
+  const view = useGraphView()
+  const history = useHistoryRows(view, q)
   const { log, rows, rowIndex, layout } = history
   const fileCount = status?.files.length ?? 0
   const head = status?.head ?? ''
@@ -34,6 +36,12 @@ export function HistoryScreen() {
   const firstRow = rows[0] ? rowHash(rows[0]) : ''
   const selected = selectedParam ?? (q ? firstRow : head || firstRow)
   const selectedRow = rowIndex.get(selected)
+
+  // A selected commit that is not loaded may be further down, or not in the
+  // graph at all; ask which before paging towards it. The uncommitted
+  // changes show once HEAD is loaded, so ask about HEAD for those.
+  const target = selected === WIP ? head : selected
+  const inGraph = useInGraph(target, view.request, !q && !!target && selectedRow === undefined && log.isSuccess)
   const selectedColor =
     selectedRow !== undefined && layout ? layout.nodes[selectedRow].color : (commitColors.get(selected) ?? headColor)
 
@@ -79,14 +87,19 @@ export function HistoryScreen() {
                 </Link>
               </div>
             ) : (
-              <LaneFilter />
+              <LaneFilter view={view} />
             )}
           </div>
+          {inGraph === false && chosen && selected !== WIP && <OutsideGraph rev={selected} view={view} />}
 
-          <CommitTable history={history} selected={selected}
+          <CommitTable
+            history={history}
+            selected={selected}
+            inGraph={inGraph}
             onSelect={select}
-            scrollKey={[repoId, q, ...refFilter].join('\n')}
-            fileCount={fileCount}>
+            scrollKey={[repoId, q, JSON.stringify(view.request)].join('\n')}
+            fileCount={fileCount}
+          >
             {log.isFetchingNextPage && <p className="m-0 px-4 py-3 text-small text-muted">Loading older commits…</p>}
             {loading && <p className="m-0 px-4 py-6 text-muted">Loading history…</p>}
             {log.isError && !log.data && (

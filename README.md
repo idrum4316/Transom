@@ -81,8 +81,12 @@ In both modes, writes are accepted only from transom's own pages.
 ## What it does
 
 - **History** — commit graph with one colour per branch, carried through the
-  sidebar, ref labels and diff view. Filter by branch, search by message,
-  author, hash or file path, and page through long histories.
+  sidebar, ref labels and diff view. Follow all branches, local branches or
+  the current branch, hide branches or add others, search by message,
+  author, hash or file path, and page through long histories. Repositories
+  with more than 50 branches start out on local branches; the choice is
+  remembered per repository. When the graph is still too wide, the lanes
+  that do not fit share its last column, drawn in grey.
 - **Commit details** — message, author, parents, changed files with line
   counts. Cherry-pick, revert, branch, tag, check out or reset from a commit.
 - **Diffs** — side by side or unified, with whitespace changes hidden on
@@ -125,7 +129,10 @@ scripts/demo-repo.sh    builds the sample repository
 
 The API is small and lives under `/api`: `status`, `refs`, `log`,
 `commits/{rev}`, `diff`, `submodules`, and one `POST /api/repos/{repo}/{action}`
-per operation. `internal/server/server.go` lists them all. Fetch, pull and push
+per operation. `internal/server/server.go` lists them all. `log` follows the
+refs its `scope` (`all`, `local`, `current`, or `auto` to pick by size), `hide`
+and `show` parameters name, and `commits/{rev}/in-graph` takes the same ones to
+say whether a commit is in that history. Fetch, pull and push
 answer `202 Accepted` with a job straight away instead of waiting for git;
 `GET …/jobs/{id}` reports its progress and result, and `DELETE …/jobs/{id}`
 cancels it (see `internal/server/jobs.go`).

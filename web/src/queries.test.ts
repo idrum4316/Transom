@@ -11,8 +11,9 @@ function seeded() {
   const all = {
     status: keys.status(id),
     refs: keys.refs(id),
-    log: keys.log(id, [], ''),
-    logPage2: keys.log(id, ['main'], 'fix'),
+    log: keys.log(id, { scope: 'auto', hide: [], show: [] }, ''),
+    logPage2: keys.log(id, { scope: 'local', hide: ['main'], show: [] }, 'fix'),
+    inGraph: keys.inGraph(id, 'abc', { scope: 'current', hide: [], show: ['refs/tags/v1'] }),
     commit: keys.commit(id, 'abc'),
     branches: keys.commitBranches(id, 'abc'),
     palette: keys.palette(id, 'fix'),
@@ -65,6 +66,6 @@ describe('refreshAfterRefsMoved', () => {
       .filter(([, key]) => qc.getQueryState(key)?.isInvalidated)
       .map(([name]) => name)
       .sort()
-    expect(invalidated).toEqual(['branches', 'commit', 'log', 'logPage2', 'palette', 'recent', 'refs'])
+    expect(invalidated).toEqual(['branches', 'commit', 'inGraph', 'log', 'logPage2', 'palette', 'recent', 'refs'])
   })
 })
