@@ -64,8 +64,11 @@ export function chosenView(repo: string): ChosenView {
   return v
 }
 
+/** Changes a repository's view; a change that returns the view as it was does nothing. */
 export function updateView(repo: string, change: (v: ChosenView) => ChosenView) {
-  const next = change(chosenView(repo))
+  const prev = chosenView(repo)
+  const next = change(prev)
+  if (next === prev) return
   views.set(repo, next)
   try {
     localStorage.setItem(key(repo), JSON.stringify(next))
@@ -73,6 +76,17 @@ export function updateView(repo: string, change: (v: ChosenView) => ChosenView) 
     // Private browsing: the choice simply lasts for this page.
   }
   listeners.forEach((l) => l())
+}
+
+/**
+ * A view without the hidden branches and added refs that no longer exist,
+ * so that a branch deleted while hidden does not come back hidden when one
+ * of that name is made again. The same object when nothing is dropped.
+ */
+export function pruneView(v: ChosenView, branches: ReadonlySet<string>, refs: ReadonlySet<string>): ChosenView {
+  const hide = v.hide.filter((name) => branches.has(name))
+  const show = v.show.filter((ref) => refs.has(ref))
+  return hide.length === v.hide.length && show.length === v.show.length ? v : { ...v, hide, show }
 }
 
 /** Adds an item to a list, or takes it out if it is there. */

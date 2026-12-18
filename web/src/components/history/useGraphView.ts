@@ -1,9 +1,9 @@
-import { useMemo } from 'react'
+import { useEffect, useMemo } from 'react'
 import type { GraphView } from '../../api/client'
 import type { GraphScope, Refs } from '../../api/types'
 import { useRefs } from '../../queries'
 import { useRepoId } from '../../repoId'
-import { requestedView, toggled, updateView, useChosenView } from '../../state/graphView'
+import { pruneView, requestedView, toggled, updateView, useChosenView } from '../../state/graphView'
 
 export interface GraphViewState {
   /** What the log asks the server for. */
@@ -23,7 +23,17 @@ export interface GraphViewState {
 export function useGraphView(): GraphViewState {
   const repoId = useRepoId()
   const chosen = useChosenView(repoId)
-  const defaultScope = useRefs()?.defaultScope
+  const refs = useRefs()
+  const defaultScope = refs?.defaultScope
+
+  // Forget branches and refs that are gone, once the refs say so.
+  useEffect(() => {
+    if (!refs) return
+    const branches = new Set(refs.branches.map((b) => b.name))
+    const known = new Set(graphRefs(refs).keys())
+    updateView(repoId, (v) => pruneView(v, branches, known))
+  }, [repoId, refs])
+
   return useMemo(
     () => ({
       request: requestedView(chosen),

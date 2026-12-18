@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { chosenView, parseView, requestedView, toggled, updateView } from './graphView'
+import { chosenView, parseView, pruneView, requestedView, toggled, updateView } from './graphView'
 
 describe('parseView', () => {
   it('starts with nothing chosen', () => {
@@ -44,6 +44,27 @@ describe('updateView', () => {
     expect(chosenView('a')).toEqual({ scope: 'local', hide: [], show: ['refs/tags/v1'] })
     expect(chosenView('b').scope).toBeUndefined()
     expect(parseView(stored.get('transom.graph.a') ?? null)).toEqual(chosenView('a'))
+
+    // A change that changes nothing is not stored.
+    stored.clear()
+    updateView('a', (v) => v)
+    expect(stored.size).toBe(0)
+  })
+})
+
+describe('pruneView', () => {
+  const v = { scope: 'all' as const, hide: ['old', 'topic'], show: ['refs/tags/v1', 'refs/remotes/origin/gone'] }
+
+  it('drops hidden branches and added refs that are gone', () => {
+    const branches = new Set(['main', 'topic'])
+    const refs = new Set(['refs/heads/main', 'refs/heads/topic', 'refs/tags/v1'])
+    expect(pruneView(v, branches, refs)).toEqual({ scope: 'all', hide: ['topic'], show: ['refs/tags/v1'] })
+  })
+
+  it('keeps the same view when everything is still there', () => {
+    const branches = new Set(['old', 'topic'])
+    const refs = new Set(['refs/tags/v1', 'refs/remotes/origin/gone'])
+    expect(pruneView(v, branches, refs)).toBe(v)
   })
 })
 
