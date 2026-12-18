@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import type { Commit } from '../../api/types'
 import { commitCommands as cc, menuEntries, useRepoCtx } from '../../commands'
 import { useColorOf, useHeadColor } from '../../lanes'
+import { plural } from '../../lib/format'
 import { COL_WIDTH, foldLayout, graphWidth, ROW_HEIGHT } from '../../lib/graph'
 import { useRefs } from '../../queries'
 import { CommitGraph } from '../CommitGraph'
@@ -71,7 +72,7 @@ export function CommitTable({ history, selected, inGraph, onSelect, scrollKey, f
   }, [hasNextPage, isFetchingNextPage, fetchNextPage, lastVisible, rows.length])
 
   const scrollMemory = useScrollMemory(scrollKey, selected, history, virtualizer)
-  useRevealCommit(selected, inGraph, history, virtualizer, scrollMemory.keeps)
+  useRevealCommit(selected, inGraph, scrollKey, history, virtualizer, scrollMemory.keeps)
 
   function onKeyDown(e: KeyboardEvent) {
     const step = e.key === 'ArrowDown' || e.key === 'j' ? 1 : e.key === 'ArrowUp' || e.key === 'k' ? -1 : 0
@@ -143,7 +144,7 @@ export function CommitTable({ history, selected, inGraph, onSelect, scrollKey, f
                       <span
                         className="cnt ml-1.5"
                         title={
-                          `The graph needs ${graph.folded - 1} more columns than fit, so its last one ` +
+                          `The graph needs ${plural(graph.folded - 1, 'more column')} than fit, so its last one ` +
                           `holds ${graph.folded} lanes. Show fewer branches to see them apart.`
                         }
                       >
