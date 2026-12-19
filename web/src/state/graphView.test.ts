@@ -1,5 +1,15 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { chosenView, parseView, pruneView, requestedView, toggled, updateView } from './graphView'
+import type { Commit, Ref } from '../api/types'
+import {
+  chosenView,
+  hiddenLabels,
+  parseView,
+  pruneView,
+  requestedView,
+  toggled,
+  updateView,
+  withoutLabels,
+} from './graphView'
 
 describe('parseView', () => {
   it('starts with nothing chosen', () => {
@@ -65,6 +75,72 @@ describe('pruneView', () => {
     const branches = new Set(['old', 'topic'])
     const refs = new Set(['refs/tags/v1', 'refs/remotes/origin/gone'])
     expect(pruneView(v, branches, refs)).toBe(v)
+  })
+})
+
+describe('hiddenLabels', () => {
+  const branches = [
+    { name: 'main', upstream: 'origin/main' },
+    { name: 'topic', upstream: 'origin/topic' },
+    { name: 'also-main', upstream: 'origin/main' },
+    { name: 'local-only' },
+  ]
+
+  it('takes off a hidden branch and the remote branch it tracks', () => {
+    const labels = hiddenLabels('all', new Set(['topic', 'local-only']), [], branches)
+    expect(labels).toEqual({ heads: new Set(['topic', 'local-only']), remotes: new Set(['origin/topic']) })
+  })
+
+  it('keeps a remote branch that a followed branch also tracks', () => {
+    const labels = hiddenLabels('local', new Set(['main']), [], branches)
+    expect(labels).toEqual({ heads: new Set(['main']), remotes: new Set() })
+  })
+
+  it('keeps refs added back by name', () => {
+    const labels = hiddenLabels('all', new Set(['topic']), ['refs/heads/topic', 'refs/remotes/origin/topic'], branches)
+    expect(labels).toEqual({ heads: new Set(), remotes: new Set() })
+  })
+
+  it('takes off nothing under the current branch, before refs load, or with nothing hidden', () => {
+    expect(hiddenLabels('current', new Set(['topic']), [], branches)).toBeUndefined()
+    expect(hiddenLabels(undefined, new Set(['topic']), [], branches)).toBeUndefined()
+    expect(hiddenLabels('all', new Set(), [], branches)).toBeUndefined()
+  })
+})
+
+describe('withoutLabels', () => {
+  const commit = (hash: string, refs?: Ref[]): Commit => ({
+    hash,
+    parents: [],
+    author: 'A',
+    email: 'a@example.com',
+    date: 0,
+    subject: hash,
+    refs,
+  })
+  const labels = { heads: new Set(['topic']), remotes: new Set(['origin/topic']) }
+
+  it('drops the labels by type, and leaves other commits as they were', () => {
+    const tip = commit('a', [
+      { name: 'topic', type: 'head' },
+      { name: 'origin/topic', type: 'remote' },
+      { name: 'main', type: 'head', current: true },
+      { name: 'topic', type: 'tag' },
+    ])
+    const other = commit('b', [{ name: 'main', type: 'remote' }])
+    const bare = commit('c')
+    const [a, b, c] = withoutLabels([tip, other, bare], labels)
+    expect(a.refs).toEqual([
+      { name: 'main', type: 'head', current: true },
+      { name: 'topic', type: 'tag' },
+    ])
+    expect(b).toBe(other)
+    expect(c).toBe(bare)
+  })
+
+  it('returns the same list when nothing is hidden', () => {
+    const commits = [commit('a', [{ name: 'topic', type: 'head' }])]
+    expect(withoutLabels(commits, undefined)).toBe(commits)
   })
 })
 
