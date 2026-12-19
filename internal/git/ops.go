@@ -3,6 +3,7 @@ package git
 import (
 	"context"
 	"errors"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -78,12 +79,12 @@ func (r *Repo) Discard(ctx context.Context, paths []string) error {
 	if err := checkPaths(paths); err != nil {
 		return err
 	}
-	untracked, err := r.pathSet(ctx, append([]string{"ls-files", "-z", "--others", "--exclude-standard", "--"}, paths...))
+	untracked, err := r.pathSet(ctx, []string{"ls-files", "-z", "--others", "--exclude-standard", "--"}, paths)
 	if err != nil {
 		return err
 	}
 	// The work tree diff shows a file added with git add -N as new.
-	intentToAdd, err := r.pathSet(ctx, append([]string{"diff-files", "-z", "--name-only", "--diff-filter=A", "--"}, paths...))
+	intentToAdd, err := r.pathSet(ctx, []string{"diff-files", "-z", "--name-only", "--diff-filter=A", "--"}, paths)
 	if err != nil {
 		return err
 	}
@@ -114,35 +115,62 @@ func (r *Repo) Discard(ctx context.Context, paths []string) error {
 			return err
 		}
 	}
-	if len(tracked) > 0 {
-		if err := r.writePaths(ctx, append([]string{"restore", "--worktree", "--"}, tracked...)...); err != nil {
-			return err
-		}
+	if err := r.writeChunks(ctx, []string{"restore", "--worktree", "--"}, tracked); err != nil {
+		return err
 	}
-	if len(remove) > 0 {
-		if err := r.writePaths(ctx, append([]string{"clean", "-f", "-q", "--"}, remove...)...); err != nil {
-			return err
-		}
+	if err := r.writeChunks(ctx, []string{"clean", "-f", "-q", "--"}, remove); err != nil {
+		return err
 	}
-	if len(unadd) > 0 {
-		if err := r.writePaths(ctx, append([]string{"rm", "-f", "-q", "--"}, unadd...)...); err != nil {
+	return r.writeChunks(ctx, []string{"rm", "-f", "-q", "--"}, unadd)
+}
+
+// maxPathBytes bounds the paths handed to one git command. Windows caps a
+// whole command line at 32767 characters, which a few hundred paths reach.
+const maxPathBytes = 16 << 10
+
+// pathChunks splits paths into runs that each fit on one command line.
+func pathChunks(paths []string) [][]string {
+	var chunks [][]string
+	start, size := 0, 0
+	for i, p := range paths {
+		// A space between arguments, and quotes should the path need them.
+		n := len(p) + 3
+		if i > start && size+n > maxPathBytes {
+			chunks = append(chunks, paths[start:i])
+			start, size = i, 0
+		}
+		size += n
+	}
+	if start < len(paths) {
+		chunks = append(chunks, paths[start:])
+	}
+	return chunks
+}
+
+// writeChunks runs a git command that ends in pathspecs once for each run
+// of paths that fits on a command line, and not at all for no paths.
+func (r *Repo) writeChunks(ctx context.Context, args, paths []string) error {
+	for _, chunk := range pathChunks(paths) {
+		if err := r.writePaths(ctx, append(slices.Clip(args), chunk...)...); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-// pathSet runs a git command that lists paths split by NULs, and returns
-// them as a set.
-func (r *Repo) pathSet(ctx context.Context, args []string) (map[string]bool, error) {
-	out, err := r.readOpts(ctx, cmdOpts{literal: true}, args...)
-	if err != nil {
-		return nil, err
-	}
+// pathSet runs a git command that lists paths split by NULs once for each
+// run of paths that fits on a command line, and returns them as a set.
+func (r *Repo) pathSet(ctx context.Context, args, paths []string) (map[string]bool, error) {
 	set := map[string]bool{}
-	for _, p := range strings.Split(string(out), "\x00") {
-		if p != "" {
-			set[p] = true
+	for _, chunk := range pathChunks(paths) {
+		out, err := r.readOpts(ctx, cmdOpts{literal: true}, append(slices.Clip(args), chunk...)...)
+		if err != nil {
+			return nil, err
+		}
+		for _, p := range strings.Split(string(out), "\x00") {
+			if p != "" {
+				set[p] = true
+			}
 		}
 	}
 	return set, nil

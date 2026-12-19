@@ -6,7 +6,7 @@ import type { FileStatus } from '../api/types'
 import { tint } from '../lib/colors'
 import { plural, stateLabel } from '../lib/format'
 import { modKey } from '../lib/platform'
-import { isRepo, repoChange, wholeChange } from '../lib/submodule'
+import { discardable, isRepo, repoChange, wholeChange } from '../lib/submodule'
 import { useHeadColor } from '../lanes'
 import { useStatus } from '../queries'
 import { useRepo, useRepoLinks } from '../repo'
@@ -36,26 +36,42 @@ function RowButton({ icon, label, onClick }: { icon: IconName; label: string; on
   )
 }
 
+interface SectionAction {
+  label: string
+  onClick: () => void
+  danger?: boolean
+}
+
 function Section({
   title,
   count,
-  action,
+  actions = [],
   children,
 }: {
   title: string
   count: number
-  action?: { label: string; onClick: () => void }
+  /** Buttons at the end of the heading, while the section has rows; false leaves one out. */
+  actions?: (SectionAction | false)[]
   children: ReactNode
 }) {
+  const shown = count > 0 ? actions.filter((a) => a !== false) : []
   return (
     <section className="flex flex-col gap-0.5 px-2 pt-2.5">
       <div className="flex h-7 items-center gap-2 px-2">
         <h2 className="m-0 text-label font-semibold tracking-[0.06em] text-muted uppercase">{title}</h2>
         <span className="cnt">{count}</span>
-        {action && count > 0 && (
-          <button className="ml-auto text-small text-muted hover:text-text" onClick={action.onClick}>
-            {action.label}
-          </button>
+        {shown.length > 0 && (
+          <span className="ml-auto flex items-center gap-3">
+            {shown.map((a) => (
+              <button
+                key={a.label}
+                className={`text-small text-muted ${a.danger ? 'hover:text-del' : 'hover:text-text'}`}
+                onClick={a.onClick}
+              >
+                {a.label}
+              </button>
+            ))}
+          </span>
         )}
       </div>
       {children}
@@ -285,11 +301,22 @@ export function ChangesScreen() {
             </p>
           ) : (
             <>
-              <Section title="Staged" count={staged.length} action={{ label: 'Unstage all', onClick: actions.unstageAll }}>
+              <Section title="Staged" count={staged.length} actions={[{ label: 'Unstage all', onClick: actions.unstageAll }]}>
                 {staged.map(row)}
                 {staged.length === 0 && <p className="m-0 px-2.5 py-1 text-small text-muted">Nothing staged yet.</p>}
               </Section>
-              <Section title="Changes" count={unstaged.length} action={{ label: 'Stage all', onClick: actions.stageAll }}>
+              <Section
+                title="Changes"
+                count={unstaged.length}
+                actions={[
+                  discardable(files).length > 0 && {
+                    label: 'Discard all',
+                    danger: true,
+                    onClick: () => actions.discardAll(files),
+                  },
+                  { label: 'Stage all', onClick: actions.stageAll },
+                ]}
+              >
                 {unstaged.map(row)}
               </Section>
               {status?.truncated && (

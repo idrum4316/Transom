@@ -208,6 +208,72 @@ func TestDiscardIntentToAdd(t *testing.T) {
 	}
 }
 
+func TestPathChunks(t *testing.T) {
+	if got := pathChunks(nil); len(got) != 0 {
+		t.Errorf("no paths = %q, want no chunks", got)
+	}
+	// One path longer than a chunk still goes, alone.
+	long := strings.Repeat("x", maxPathBytes+1)
+	if got := pathChunks([]string{"a", long, "b"}); len(got) != 3 {
+		t.Errorf("around an overlong path: %d chunks, want 3", len(got))
+	}
+	var paths []string
+	for i := range 2000 {
+		paths = append(paths, fmt.Sprintf("some/folder/file-%04d.txt", i))
+	}
+	chunks := pathChunks(paths)
+	if len(chunks) < 2 {
+		t.Fatalf("%d chunks, want the list split", len(chunks))
+	}
+	var joined []string
+	for _, c := range chunks {
+		size := 0
+		for _, p := range c {
+			size += len(p) + 3
+		}
+		if size > maxPathBytes {
+			t.Errorf("chunk of %d paths takes %d bytes, over %d", len(c), size, maxPathBytes)
+		}
+		joined = append(joined, c...)
+	}
+	if !slices.Equal(joined, paths) {
+		t.Error("the chunks do not add up to the paths, in order")
+	}
+}
+
+// Discarding more paths than fit on one command line runs git on them a
+// run at a time, and takes back every one.
+func TestDiscardManyPaths(t *testing.T) {
+	r := newTestRepo(t)
+	name := func(kind string, i int) string {
+		return fmt.Sprintf("a-folder-with-a-rather-long-name/%s-file-with-a-long-name-%04d.txt", kind, i)
+	}
+	const n = 300
+	for i := range n {
+		r.write(name("tracked", i), "one\n")
+	}
+	r.commit("base")
+	var paths []string
+	for i := range n {
+		r.write(name("tracked", i), "two\n")
+		r.write(name("untracked", i), "new\n")
+		paths = append(paths, name("tracked", i), name("untracked", i))
+	}
+	r.write("intent.txt", "one\n")
+	r.git("add", "-N", "intent.txt")
+	paths = append(paths, "intent.txt")
+	if len(pathChunks(paths)) < 2 {
+		t.Fatal("the paths fit on one command line; make them longer or more")
+	}
+
+	if err := r.Discard(ctx, paths); err != nil {
+		t.Fatal(err)
+	}
+	if got := r.git("status", "--porcelain", "--untracked-files=all"); got != "" {
+		t.Errorf("after discard: %q", got)
+	}
+}
+
 func TestStatusNoticesRefChanges(t *testing.T) {
 	r := newTestRepo(t)
 	r.write("a.txt", "one\n")

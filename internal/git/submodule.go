@@ -178,16 +178,18 @@ func (r *Repo) indexGitlinks(ctx context.Context, paths []string) ([]gitlink, er
 }
 
 // gitlinks returns the commit the index records for each of paths that is
-// a submodule and is not conflicted.
+// a submodule and is not conflicted. No paths means none, not all.
 func (r *Repo) gitlinks(ctx context.Context, paths []string) (map[string]string, error) {
-	entries, err := r.indexGitlinks(ctx, paths)
-	if err != nil {
-		return nil, err
-	}
 	links := map[string]string{}
-	for _, l := range entries {
-		if l.stage == "0" {
-			links[l.path] = l.commit
+	for _, chunk := range pathChunks(paths) {
+		entries, err := r.indexGitlinks(ctx, chunk)
+		if err != nil {
+			return nil, err
+		}
+		for _, l := range entries {
+			if l.stage == "0" {
+				links[l.path] = l.commit
+			}
 		}
 	}
 	return links, nil
