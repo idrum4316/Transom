@@ -1,72 +1,75 @@
 import { useEffect, useMemo } from 'react'
 import type { GraphView } from '../../api/client'
 import type { GraphScope, Refs } from '../../api/types'
+import {
+  canToggle,
+  changedRefs,
+  followedRefs,
+  graphRefs,
+  onlyRef,
+  toggleRef,
+  type ChangedRefs,
+  type RefChoice,
+} from '../../lib/followed'
 import { useRefs } from '../../queries'
 import { useRepoId } from '../../repoId'
-import { pruneView, requestedView, toggled, updateView, useChosenView } from '../../state/graphView'
+import { pruneView, requestedView, updateView, useChosenView, type ChosenView } from '../../state/graphView'
 
 export interface GraphViewState {
   /** What the log asks the server for. */
   request: GraphView
   /** The scope in effect: the one chosen, else the repository's default. Undefined until refs load. */
   scope: GraphScope | undefined
-  /** Local branches hidden from the graph. */
-  hidden: ReadonlySet<string>
-  /** Refs added to the scope, by full name. */
-  shown: readonly string[]
+  /** The refs the graph follows, by full name; empty until refs load. */
+  followed: ReadonlySet<string>
+  /** The refs the scope follows that are hidden, and those added to it. */
+  changed: ChangedRefs
   setScope: (scope: GraphScope) => void
-  toggleHidden: (name: string) => void
-  toggleShown: (ref: string) => void
+  /** Puts a ref, by full name, into the graph or takes it out; does nothing when canToggle says no. */
+  toggle: (ref: string) => void
+  canToggle: (ref: string) => boolean
+  /** Follows only this ref within the scope; does nothing under the current scope. */
+  only: (ref: string) => void
+  /** Follows what the scope follows, nothing hidden or added. */
+  reset: () => void
 }
+
+const noChange: ChangedRefs = { hidden: new Set(), added: new Set() }
 
 /** Which refs the history graph follows in the open repository, and ways to change that. */
 export function useGraphView(): GraphViewState {
   const repoId = useRepoId()
   const chosen = useChosenView(repoId)
   const refs = useRefs()
-  const defaultScope = refs?.defaultScope
+  const scope = chosen.scope ?? refs?.defaultScope
 
-  // Forget branches and refs that are gone, once the refs say so.
+  // Forget refs that are gone, once the refs say so.
   useEffect(() => {
     if (!refs) return
-    const branches = new Set(refs.branches.map((b) => b.name))
     const known = new Set(graphRefs(refs).keys())
-    updateView(repoId, (v) => pruneView(v, branches, known))
+    updateView(repoId, (v) => pruneView(v, known))
   }, [repoId, refs])
 
-  return useMemo(
-    () => ({
+  return useMemo(() => {
+    const followed = refs && scope ? followedRefs(scope, chosen, refs) : new Set<string>()
+    // Applies a new choice of refs, if there is one.
+    const choose = (pick: (scope: GraphScope, v: ChosenView, refs: Refs) => RefChoice | undefined) => {
+      if (!refs || !scope) return
+      updateView(repoId, (v) => {
+        const next = pick(scope, v, refs)
+        return next ? { ...v, hide: next.hide, show: next.show } : v
+      })
+    }
+    return {
       request: requestedView(chosen),
-      scope: chosen.scope ?? defaultScope,
-      hidden: new Set(chosen.hide),
-      shown: chosen.show,
+      scope,
+      followed,
+      changed: refs && scope ? changedRefs(scope, chosen, refs) : noChange,
       setScope: (scope) => updateView(repoId, (v) => ({ ...v, scope })),
-      toggleHidden: (name) => updateView(repoId, (v) => ({ ...v, hide: toggled(v.hide, name) })),
-      toggleShown: (ref) => updateView(repoId, (v) => ({ ...v, show: toggled(v.show, ref) })),
-    }),
-    [repoId, chosen, defaultScope],
-  )
-}
-
-/** A ref the graph can be told to follow, named as the sidebar names it. */
-export interface GraphRef {
-  /** Full name, such as refs/remotes/origin/fix. */
-  ref: string
-  /** Short name, such as origin/fix. */
-  name: string
-  kind: 'branch' | 'remote' | 'tag'
-  /** The commit it points at. */
-  hash: string
-}
-
-/** Every branch, remote branch and tag, by full name. */
-export function graphRefs(refs: Refs): Map<string, GraphRef> {
-  const all = new Map<string, GraphRef>()
-  const add = (r: GraphRef) => all.set(r.ref, r)
-  for (const b of refs.branches) add({ ref: `refs/heads/${b.name}`, name: b.name, kind: 'branch', hash: b.hash })
-  for (const rm of refs.remotes) {
-    for (const b of rm.branches) add({ ref: `refs/remotes/${b.name}`, name: b.name, kind: 'remote', hash: b.hash })
-  }
-  for (const t of refs.tags) add({ ref: `refs/tags/${t.name}`, name: t.name, kind: 'tag', hash: t.hash })
-  return all
+      toggle: (ref) => choose((scope, v, refs) => toggleRef(scope, v, refs, ref)),
+      canToggle: (ref) => !!refs && !!scope && canToggle(scope, chosen, refs, followed, ref),
+      only: (ref) => choose((scope, _, refs) => onlyRef(scope, refs, ref)),
+      reset: () => updateView(repoId, (v) => (v.hide.length || v.show.length ? { ...v, hide: [], show: [] } : v)),
+    }
+  }, [repoId, chosen, refs, scope])
 }

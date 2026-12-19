@@ -261,7 +261,7 @@ func (s *server) handleLog(ctx context.Context, repo *git.Repo, w http.ResponseW
 }
 
 // graphView reads the refs a log follows from its query: scope, then any
-// number of hide (local branch names) and show (full ref names).
+// number of hide and show, both full ref names.
 func graphView(q url.Values) git.GraphView {
 	return git.GraphView{Scope: q.Get("scope"), Hide: q["hide"], Show: q["show"]}
 }

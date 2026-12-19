@@ -10,6 +10,7 @@ import { useColorOf } from '../lanes'
 import { useRefs, useStatus, useSubmodules } from '../queries'
 import { useRepoLinks } from '../repo'
 import { FilePath } from './FileRow'
+import type { GraphViewState } from './history/useGraphView'
 import { Icon } from './Icon'
 import { WithContextMenu, type MenuEntry } from './Menu'
 
@@ -43,7 +44,34 @@ function Notes({ notes }: { notes: SubmoduleNote[] }) {
   ))
 }
 
-export function Sidebar({ selected }: { selected?: string }) {
+/** The eye beside a ref, which puts it into the history graph or takes it out. */
+function GraphEye({ view, refName, name }: { view: GraphViewState; refName: string; name: string }) {
+  const followed = view.followed.has(refName)
+  const enabled = view.canToggle(refName)
+  const only = view.scope !== 'current'
+  const title = enabled
+    ? `${followed ? 'Hide from' : 'Show in'} the graph${only ? '\nAlt-click to show only this' : ''}`
+    : view.scope === 'current'
+      ? 'Always in the graph while it shows the current branch'
+      : 'The graph has to follow something'
+  return (
+    <button
+      className="ib eye"
+      aria-label={`${name} in the graph`}
+      aria-pressed={followed}
+      aria-disabled={!enabled || undefined}
+      title={title}
+      onClick={(e) => {
+        if (e.altKey && only) view.only(refName)
+        else if (enabled) view.toggle(refName)
+      }}
+    >
+      <Icon name={followed ? 'eye' : 'eye-off'} size={14} />
+    </button>
+  )
+}
+
+export function Sidebar({ selected, view }: { selected?: string; view: GraphViewState }) {
   const status = useStatus()
   const refs = useRefs()
   const submodules = useSubmodules()
@@ -59,23 +87,47 @@ export function Sidebar({ selected }: { selected?: string }) {
   const changes = status?.files.length ?? 0
   const show = (hash: string) => navigate(links.history(hash))
 
-  const branchMenu = (b: Branch) => (): MenuEntry[] =>
-    menuEntries({ ...repo, name: b.name, local: b }, [
-      bc.checkout,
+  // What the eye does, and showing only this ref.
+  const graphEntries = (ref: string): MenuEntry[] => {
+    const followed = view.followed.has(ref)
+    return [
+      {
+        label: followed ? 'Hide from graph' : 'Show in graph',
+        icon: followed ? 'eye-off' : 'eye',
+        disabled: !view.canToggle(ref),
+        onSelect: () => view.toggle(ref),
+      },
+      view.scope !== 'current' && { label: 'Show only this in graph', icon: 'eye', onSelect: () => view.only(ref) },
       'separator',
-      bc.merge,
-      bc.rebase,
-      bc.createBranch,
-      'separator',
-      bc.copyName,
-      bc.delete,
-    ])
+    ]
+  }
 
-  const remoteMenu = (b: RemoteBranch) => (): MenuEntry[] =>
-    menuEntries({ ...repo, name: b.name }, [bc.checkout, bc.merge, bc.rebase, 'separator', bc.copyName])
+  const branchMenu = (b: Branch) => (): MenuEntry[] => {
+    const ctx = { ...repo, name: b.name, local: b }
+    return [
+      ...menuEntries(ctx, [bc.checkout, 'separator', bc.merge, bc.rebase, bc.createBranch, 'separator']),
+      ...graphEntries(`refs/heads/${b.name}`),
+      ...menuEntries(ctx, [bc.copyName, bc.delete]),
+    ]
+  }
 
-  const tagMenu = (t: Tag) => (): MenuEntry[] =>
-    menuEntries({ ...repo, tag: t }, [tc.checkout, tc.createBranch, 'separator', tc.copyName, tc.delete])
+  const remoteMenu = (b: RemoteBranch) => (): MenuEntry[] => {
+    const ctx = { ...repo, name: b.name }
+    return [
+      ...menuEntries(ctx, [bc.checkout, bc.merge, bc.rebase, 'separator']),
+      ...graphEntries(`refs/remotes/${b.name}`),
+      ...menuEntries(ctx, [bc.copyName]),
+    ]
+  }
+
+  const tagMenu = (t: Tag) => (): MenuEntry[] => {
+    const ctx = { ...repo, tag: t }
+    return [
+      ...menuEntries(ctx, [tc.checkout, tc.createBranch, 'separator']),
+      ...graphEntries(`refs/tags/${t.name}`),
+      ...menuEntries(ctx, [tc.copyName, tc.delete]),
+    ]
+  }
 
   const stashMenu = (s: Stash) => (): MenuEntry[] => {
     const ctx = { ...repo, stash: s }
@@ -135,27 +187,32 @@ export function Sidebar({ selected }: { selected?: string }) {
           const color = colorOf(b.name)
           const meta = branchMeta(b)
           const active = selected === b.hash
+          const ref = `refs/heads/${b.name}`
+          const out = !view.followed.has(ref)
           return (
             <WithContextMenu key={b.name} entries={branchMenu(b)}>
-              <button
-                className="sb"
-                style={{
-                  background: tint(color, b.current ? 12 : 7),
-                  boxShadow: active ? `inset 0 0 0 1px ${tint(color, 45)}` : undefined,
-                }}
-                title={`${b.name}\nDouble-click to check out`}
-                onClick={() => show(b.hash)}
-                onDoubleClick={() => runIfEnabled(bc.checkout, { ...repo, name: b.name, local: b })}
-              >
-                <span
-                  className="dot"
-                  style={{ background: color, boxShadow: b.current ? `0 0 0 3px ${tint(color, 25)}` : undefined }}
-                />
-                <span className={`grow mono text-small${b.current ? ' font-medium' : ''}`}>{b.name}</span>
-                <span className="meta" style={meta.strong ? { color, fontWeight: 600 } : undefined}>
-                  {meta.text}
-                </span>
-              </button>
+              <div className="sbrow" data-out={out || undefined}>
+                <button
+                  className="sb"
+                  style={{
+                    background: out ? undefined : tint(color, b.current ? 12 : 7),
+                    boxShadow: active ? `inset 0 0 0 1px ${tint(color, 45)}` : undefined,
+                  }}
+                  title={`${b.name}\nDouble-click to check out`}
+                  onClick={() => show(b.hash)}
+                  onDoubleClick={() => runIfEnabled(bc.checkout, { ...repo, name: b.name, local: b })}
+                >
+                  <span
+                    className="dot"
+                    style={{ background: color, boxShadow: b.current ? `0 0 0 3px ${tint(color, 25)}` : undefined }}
+                  />
+                  <span className={`grow mono text-small${b.current ? ' font-medium' : ''}`}>{b.name}</span>
+                  <span className="meta" style={meta.strong && !out ? { color, fontWeight: 600 } : undefined}>
+                    {meta.text}
+                  </span>
+                </button>
+                <GraphEye view={view} refName={ref} name={b.name} />
+              </div>
             </WithContextMenu>
           )
         })}
@@ -186,19 +243,25 @@ export function Sidebar({ selected }: { selected?: string }) {
                   <span className="meta">{plural(remote.branches.length, 'branch', 'branches')}</span>
                 </button>
                 {open &&
-                  remote.branches.map((b) => (
-                    <WithContextMenu key={b.name} entries={remoteMenu(b)}>
-                      <button
-                        className="sb pl-9"
-                        title={`${b.name}\nDouble-click to check out`}
-                        onClick={() => show(b.hash)}
-                        onDoubleClick={() => runIfEnabled(bc.checkout, { ...repo, name: b.name })}
-                      >
-                        <span className="dot" style={{ background: colorOf(b.name), width: 7, height: 7 }} />
-                        <span className="grow mono text-small">{b.branch}</span>
-                      </button>
-                    </WithContextMenu>
-                  ))}
+                  remote.branches.map((b) => {
+                    const ref = `refs/remotes/${b.name}`
+                    return (
+                      <WithContextMenu key={b.name} entries={remoteMenu(b)}>
+                        <div className="sbrow" data-out={!view.followed.has(ref) || undefined}>
+                          <button
+                            className="sb pl-9"
+                            title={`${b.name}\nDouble-click to check out`}
+                            onClick={() => show(b.hash)}
+                            onDoubleClick={() => runIfEnabled(bc.checkout, { ...repo, name: b.name })}
+                          >
+                            <span className="dot" style={{ background: colorOf(b.name), width: 7, height: 7 }} />
+                            <span className="grow mono text-small">{b.branch}</span>
+                          </button>
+                          <GraphEye view={view} refName={ref} name={b.name} />
+                        </div>
+                      </WithContextMenu>
+                    )
+                  })}
               </div>
             )
           })}
@@ -208,15 +271,21 @@ export function Sidebar({ selected }: { selected?: string }) {
       {tags.length > 0 && (
         <div>
           <p className="side-h">Tags</p>
-          {shownTags.map((t) => (
-            <WithContextMenu key={t.name} entries={tagMenu(t)}>
-              <button className="sb" title={t.name} onClick={() => show(t.hash)}>
-                <Icon name="tag" className="text-muted" />
-                <span className="grow mono text-small">{t.name}</span>
-                <span className="meta">{shortDate(t.date)}</span>
-              </button>
-            </WithContextMenu>
-          ))}
+          {shownTags.map((t) => {
+            const ref = `refs/tags/${t.name}`
+            return (
+              <WithContextMenu key={t.name} entries={tagMenu(t)}>
+                <div className="sbrow" data-out={!view.followed.has(ref) || undefined}>
+                  <button className="sb" title={t.name} onClick={() => show(t.hash)}>
+                    <Icon name="tag" className="text-muted" />
+                    <span className="grow mono text-small">{t.name}</span>
+                    <span className="meta">{shortDate(t.date)}</span>
+                  </button>
+                  <GraphEye view={view} refName={ref} name={t.name} />
+                </div>
+              </WithContextMenu>
+            )
+          })}
           {tags.length > TAGS_SHOWN && (
             <button className="sb text-muted" onClick={() => setAllTags(!allTags)}>
               <Icon name={allTags ? 'chevron-down' : 'chevron-right'} />

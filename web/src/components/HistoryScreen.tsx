@@ -63,7 +63,7 @@ export function HistoryScreen() {
 
   return (
     <>
-      <Sidebar selected={selected} />
+      <Sidebar selected={selected} view={view} />
 
       <div className="flex min-w-0 flex-1 flex-col md:flex-row">
         <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-panel">

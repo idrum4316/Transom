@@ -2,11 +2,13 @@ package git
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -358,6 +360,9 @@ func TestGraphView(t *testing.T) {
 	r.git("tag", "v1")
 	r.git("switch", "-q", "main")
 	r.commit("main work")
+	// also-main tracks what main does; local-only tracks nothing.
+	r.git("branch", "-q", "--track", "also-main", "origin/main")
+	r.git("branch", "-q", "--no-track", "local-only")
 
 	subjects := func(v GraphView) string {
 		t.Helper()
@@ -376,8 +381,12 @@ func TestGraphView(t *testing.T) {
 		{"all", GraphView{}, "base, main work, tagged only, their branch, their topic work, topic work"},
 		{"auto in a small repository", GraphView{Scope: ScopeAuto}, "base, main work, tagged only, their branch, their topic work, topic work"},
 		{"local and what it tracks", GraphView{Scope: ScopeLocal}, "base, main work, their topic work, topic work"},
-		{"local, one hidden with its upstream", GraphView{Scope: ScopeLocal, Hide: []string{"topic"}}, "base, main work"},
-		{"all but a hidden branch", GraphView{Hide: []string{"topic"}}, "base, main work, tagged only, their branch"},
+		{"local, one hidden with its upstream", GraphView{Scope: ScopeLocal, Hide: []string{"refs/heads/topic"}}, "base, main work"},
+		{"local, a hidden branch by its bare name", GraphView{Scope: ScopeLocal, Hide: []string{"topic"}}, "base, main work"},
+		{"local but an upstream", GraphView{Scope: ScopeLocal, Hide: []string{"refs/remotes/origin/topic"}}, "base, main work, topic work"},
+		{"all but a hidden branch", GraphView{Hide: []string{"refs/heads/topic"}}, "base, main work, tagged only, their branch"},
+		{"all but a remote branch and a tag", GraphView{Hide: []string{"refs/remotes/origin/theirs", "refs/tags/v1"}}, "base, main work, their topic work, topic work"},
+		{"all, a hidden ref added back", GraphView{Hide: []string{"refs/tags/v1"}, Show: []string{"refs/tags/v1"}}, "base, main work, tagged only, their branch, their topic work, topic work"},
 		{"current", GraphView{Scope: ScopeCurrent, Hide: []string{"main"}}, "base, main work"},
 		{"current and a remote branch", GraphView{Scope: ScopeCurrent, Show: []string{"refs/remotes/origin/theirs"}}, "base, main work, their branch"},
 		{"local and a tag", GraphView{Scope: ScopeLocal, Hide: []string{"topic"}, Show: []string{"refs/tags/v1"}}, "base, main work, tagged only"},
@@ -389,6 +398,7 @@ func TestGraphView(t *testing.T) {
 	if _, err := r.Log(ctx, LogOptions{View: GraphView{Scope: "everything"}}); !errors.Is(err, ErrInvalid) {
 		t.Errorf("bad scope: err = %v", err)
 	}
+	checkGraphViewCases(t, r)
 
 	for _, tc := range []struct {
 		view GraphView
@@ -428,6 +438,74 @@ func TestGraphView(t *testing.T) {
 	}
 	if got := subjects(GraphView{Scope: ScopeAuto}); got != "base, main work, their topic work, topic work" {
 		t.Errorf("auto in a big repository: log = %s", got)
+	}
+}
+
+// graphViewCases is followed.cases.json: views and the refs they follow, on
+// which the browser's followedRefs is tested too, so that the two agree.
+type graphViewCases struct {
+	Branches []struct {
+		Name     string `json:"name"`
+		Upstream string `json:"upstream"`
+		Current  bool   `json:"current"`
+	} `json:"branches"`
+	Remotes map[string][]string `json:"remotes"`
+	Tags    []string            `json:"tags"`
+	Cases   []struct {
+		Name    string   `json:"name"`
+		Scope   string   `json:"scope"`
+		Hide    []string `json:"hide"`
+		Show    []string `json:"show"`
+		Follows []string `json:"follows"`
+	} `json:"cases"`
+}
+
+// checkGraphViewCases checks that TestGraphView's repository has the refs
+// the shared cases describe, then the refs logRevs follows in each case.
+func checkGraphViewCases(t *testing.T, r *testRepo) {
+	t.Helper()
+	var shared graphViewCases
+	if err := json.Unmarshal(must[[]byte](t)(os.ReadFile("../../web/src/lib/followed.cases.json")), &shared); err != nil {
+		t.Fatal(err)
+	}
+	refs := must[[]graphRef](t)(r.graphRefs(ctx))
+	var want, got, all []string
+	for _, b := range shared.Branches {
+		upstream := ""
+		if b.Upstream != "" {
+			upstream = "refs/remotes/" + b.Upstream
+		}
+		want = append(want, fmt.Sprintf("refs/heads/%s %s %v", b.Name, upstream, b.Current))
+	}
+	for remote, branches := range shared.Remotes {
+		for _, b := range branches {
+			want = append(want, fmt.Sprintf("refs/remotes/%s/%s  false", remote, b))
+		}
+	}
+	for _, tag := range shared.Tags {
+		want = append(want, fmt.Sprintf("refs/tags/%s  false", tag))
+	}
+	for _, ref := range refs {
+		got = append(got, fmt.Sprintf("%s %s %v", ref.name, ref.upstream, ref.current))
+		all = append(all, ref.name)
+	}
+	slices.Sort(want)
+	slices.Sort(got)
+	if !slices.Equal(got, want) {
+		t.Fatalf("the repository's refs are\n%s\nfollowed.cases.json has\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+
+	for _, tc := range shared.Cases {
+		revs := must[revisions](t)(r.logRevs(ctx, GraphView{Scope: tc.Scope, Hide: tc.Hide, Show: tc.Show}))
+		followed := revs.refs
+		if len(revs.opts) > 0 {
+			// Every branch, remote branch and tag, by option.
+			followed = all
+		}
+		followed = slices.Sorted(slices.Values(followed))
+		if !slices.Equal(followed, slices.Sorted(slices.Values(tc.Follows))) {
+			t.Errorf("%s: follows %q, want %q", tc.Name, followed, tc.Follows)
+		}
 	}
 }
 

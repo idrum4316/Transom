@@ -93,7 +93,8 @@ In both modes, writes are accepted only from transom's own pages.
 
 - **History** — commit graph with one colour per branch, carried through the
   sidebar, ref labels and diff view. Follow all branches, local branches or
-  the current branch, hide branches or add others, search by message,
+  the current branch, hide or add single branches and tags with the eye
+  beside them in the sidebar, search by message,
   author, hash or file path, and page through long histories. Repositories
   with more than 50 branches start out on local branches; the choice is
   remembered per repository. When the graph is still too wide, the lanes

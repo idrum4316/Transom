@@ -38,8 +38,11 @@ type Commit struct {
 type GraphView struct {
 	// Scope is a Scope constant; empty means ScopeAll.
 	Scope string
-	// Hide leaves out these local branches, by name, and the remote
-	// branches they track. ScopeCurrent ignores it.
+	// Hide leaves out these branches, remote branches or tags, by full
+	// name. A local branch takes the branch it tracks with it, unless a
+	// branch still followed tracks that too. A name without refs/ is a
+	// local branch's, as clients before full names sent it. ScopeCurrent
+	// ignores Hide.
 	Hide []string
 	// Show adds these branches, remote branches or tags, by full name such
 	// as refs/remotes/origin/fix, to the scope.
@@ -233,8 +236,11 @@ func (r *Repo) logRevs(ctx context.Context, v GraphView) (revisions, error) {
 		attached = attached || ref.current
 	}
 	hidden := map[string]bool{}
-	for _, name := range v.Hide {
-		hidden["refs/heads/"+name] = true
+	for _, ref := range v.Hide {
+		if !strings.HasPrefix(ref, "refs/") {
+			ref = "refs/heads/" + ref
+		}
+		hidden[ref] = true
 	}
 	// Only refs that exist are passed on: they can vanish between the
 	// browser listing them and asking for their history, and nothing else
@@ -260,16 +266,17 @@ func (r *Repo) logRevs(ctx context.Context, v GraphView) (revisions, error) {
 			}
 		}
 		if scope == ScopeAll {
-			// Everything else but what hidden branches track; a remote
-			// branch a shown branch also tracks is already in.
+			// Everything else but what is hidden and what hidden branches
+			// track; a remote branch a shown branch also tracks is
+			// already in.
 			tracked := map[string]bool{}
 			for _, ref := range refs {
-				if hidden[ref.name] {
+				if isLocal(ref.name) && hidden[ref.name] {
 					tracked[ref.upstream] = true
 				}
 			}
 			for _, ref := range refs {
-				if !isLocal(ref.name) && !tracked[ref.name] {
+				if !isLocal(ref.name) && !tracked[ref.name] && !hidden[ref.name] {
 					add(ref.name)
 				}
 			}

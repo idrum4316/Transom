@@ -3,7 +3,7 @@ import type { Commit } from '../../api/types'
 import { useColorOf, useRecordCommitColors } from '../../lanes'
 import { layoutGraph, type GraphCommit, type GraphLayout } from '../../lib/graph'
 import { useLog, useRefs, useStatus } from '../../queries'
-import { hiddenLabels, withoutLabels } from '../../state/graphView'
+import { withoutLabels } from '../../lib/followed'
 import type { NodeKind } from '../CommitGraph'
 import type { GraphViewState } from './useGraphView'
 
@@ -26,7 +26,8 @@ export interface HistoryRows {
 
 /** The history's rows: the log, the uncommitted-changes row, and the graph laid out over them. */
 export function useHistoryRows(view: GraphViewState, q: string): HistoryRows {
-  const { scope, hidden, shown } = view
+  const { followed } = view
+  const hidden = view.changed.hidden
   const status = useStatus()
   const refs = useRefs()
   const colorOf = useColorOf()
@@ -34,12 +35,8 @@ export function useHistoryRows(view: GraphViewState, q: string): HistoryRows {
 
   const log = useLog(view.request, q)
   const loaded = useMemo(() => log.data?.pages.flat() ?? [], [log.data])
-  // Hidden branches lose their labels, and with them the colour they give their lane.
-  const labels = useMemo(
-    () => hiddenLabels(scope, hidden, shown, refs?.branches ?? []),
-    [scope, hidden, shown, refs?.branches],
-  )
-  const commits = useMemo(() => withoutLabels(loaded, labels), [loaded, labels])
+  // Hidden refs lose their labels, and with them the colour they give their lane.
+  const commits = useMemo(() => withoutLabels(loaded, hidden), [loaded, hidden])
   const fileCount = status?.files.length ?? 0
   const head = status?.head ?? ''
 
@@ -59,10 +56,7 @@ export function useHistoryRows(view: GraphViewState, q: string): HistoryRows {
     const byHash = new Map(commits.map((c) => [c.hash, c]))
     const defaultBranch = refs?.branches.find((b) => b.name === refs.defaultBranch)
     // Column 0 is kept for the trunk only when the graph follows it.
-    const trunkShown =
-      defaultBranch &&
-      (shown.includes(`refs/heads/${defaultBranch.name}`) ||
-        (scope === 'current' ? defaultBranch.name === status?.branch : !hidden.has(defaultBranch.name)))
+    const trunkShown = defaultBranch && followed.has(`refs/heads/${defaultBranch.name}`)
     const layout = layoutGraph(graph, {
       trunk: trunkShown ? defaultBranch.hash : undefined,
       dashedFrom: WIP,
@@ -80,7 +74,7 @@ export function useHistoryRows(view: GraphViewState, q: string): HistoryRows {
       r.kind === 'wip' ? 'wip' : r.commit.head ? 'head' : r.commit.parents.length > 1 ? 'merge' : 'commit',
     )
     return { rows, rowIndex, layout, kinds }
-  }, [commits, fileCount, head, q, refs, scope, hidden, shown, colorOf, status?.branch])
+  }, [commits, fileCount, head, q, refs, followed, colorOf, status?.branch])
 
   // Other screens show a commit in the colour of the lane it sits on here.
   useEffect(() => {

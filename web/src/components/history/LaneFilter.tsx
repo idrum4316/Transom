@@ -1,13 +1,7 @@
 import type { GraphScope } from '../../api/types'
-import { useColorOf } from '../../lanes'
-import { sortBranches } from '../../lib/colors'
-import { leafName } from '../../lib/format'
-import { useRefs, useStatus } from '../../queries'
 import { Icon } from '../Icon'
 import { Dropdown, type MenuEntry } from '../Menu'
-import { graphRefs, type GraphViewState } from './useGraphView'
-
-const LANE_CHIPS = 6
+import type { GraphViewState } from './useGraphView'
 
 export const scopeLabels: Record<GraphScope, string> = {
   all: 'All branches',
@@ -22,41 +16,31 @@ const scopeHints: Record<GraphScope, string> = {
 }
 
 /**
- * Which branches the graph follows: a scope, then toggles for the local
- * branches within it and the refs added to it.
+ * Which branches the graph follows: a scope, and how many of its refs are
+ * hidden or added. Single refs are hidden and added with the eye beside
+ * them in the sidebar; this only takes all of that back.
  */
 export function LaneFilter({ view }: { view: GraphViewState }) {
-  const { scope, hidden, toggleHidden } = view
-  const refs = useRefs()
-  const status = useStatus()
-  const colorOf = useColorOf()
-  if (!refs || !scope) return null
+  const { scope, changed } = view
+  if (!scope) return null
 
-  // The default and current branches come first; the rest by recent activity.
-  const ordered =
-    scope === 'current' || refs.branches.length < 2
-      ? []
-      : sortBranches(refs.branches, refs.defaultBranch).sort((a, b) => {
-          const rank = (n: string) => (n === refs.defaultBranch ? 0 : n === status?.branch ? 1 : 2)
-          return rank(a.name) - rank(b.name) || b.date - a.date
-        })
-  const chips = ordered.slice(0, LANE_CHIPS)
-  const rest = ordered.slice(LANE_CHIPS)
-  const visible = refs.branches.filter((b) => !hidden.has(b.name)).length
-  // Hiding the last visible branch would leave nothing to draw.
-  const toggle = (name: string) => (hidden.has(name) || visible > 1) && toggleHidden(name)
-
-  // Refs added to the scope that still exist.
-  const known = graphRefs(refs)
-  const added = view.shown.flatMap((ref) => known.get(ref) ?? [])
+  const parts = [
+    changed.hidden.size > 0 && `${changed.hidden.size} hidden`,
+    changed.added.size > 0 && `${changed.added.size} added`,
+  ]
+  const summary = parts.filter(Boolean).join(', ')
 
   return (
-    <div className="flex flex-wrap items-center gap-1.5">
+    <div className="flex items-center gap-1.5">
       <span className="mr-0.5 text-small text-muted">Show</span>
       <Dropdown
         align="end"
         trigger={
-          <button className="lane" aria-label={`Branches in the graph: ${scopeLabels[scope]}`}>
+          <button
+            className="lane"
+            aria-label={`Branches in the graph: ${scopeLabels[scope]}`}
+            title="Hide or add single branches with the eye beside them in the sidebar"
+          >
             {scopeLabels[scope]}
             <Icon name="chevron-down" size={12} className="text-muted" />
           </button>
@@ -73,54 +57,17 @@ export function LaneFilter({ view }: { view: GraphViewState }) {
           )
         }
       />
-      {chips.map((b) => (
+      {summary && (
         <button
-          key={b.name}
           className="lane"
-          aria-pressed={!hidden.has(b.name)}
-          title={b.name}
-          style={b.current && !hidden.has(b.name) ? { borderColor: 'var(--muted)' } : undefined}
-          onClick={() => toggle(b.name)}
+          aria-label={`Clear ${summary}`}
+          title="Clear what was hidden and added in the sidebar"
+          onClick={view.reset}
         >
-          <span className="dot" style={{ background: colorOf(b.name) }} />
-          {leafName(b.name)}
-        </button>
-      ))}
-      {rest.length > 0 && (
-        <Dropdown
-          align="end"
-          trigger={
-            <button className="lane" aria-label="More branches">
-              +{rest.length}
-            </button>
-          }
-          entries={() =>
-            rest.map(
-              (b): MenuEntry => ({
-                label: b.name,
-                checked: !hidden.has(b.name),
-                onSelect: () => toggle(b.name),
-              }),
-            )
-          }
-        />
-      )}
-      {added.map((r) => (
-        <button
-          key={r.ref}
-          className="lane"
-          title={`${r.name}\nClick to take it out of the graph`}
-          onClick={() => view.toggleShown(r.ref)}
-        >
-          {r.kind === 'tag' ? (
-            <Icon name="tag" size={12} className="text-muted" />
-          ) : (
-            <span className="dot" style={{ background: colorOf(r.name) }} />
-          )}
-          {r.name}
+          {summary}
           <Icon name="x" size={12} className="text-muted" />
         </button>
-      ))}
+      )}
     </div>
   )
 }
