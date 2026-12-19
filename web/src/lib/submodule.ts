@@ -42,6 +42,15 @@ export function wholeChange(file: FileStatus, staged: boolean): boolean {
   return !(file.submodule && file.unstaged === 'modified' && !file.submodule.commit)
 }
 
+/**
+ * The unstaged changes that discarding all of them takes back: every one
+ * that can be discarded whole, but for conflicts. Git refuses to restore a
+ * conflicted file until it is resolved, and refuses the rest along with it.
+ */
+export function discardable(files: FileStatus[]): FileStatus[] {
+  return files.filter((f) => f.unstaged && !f.conflict && wholeChange(f, false))
+}
+
 /** One thing the sidebar says of a submodule: words, or the commit checked out beside the one recorded. */
 export type SubmoduleNote = string | { head: string; recorded: string }
 

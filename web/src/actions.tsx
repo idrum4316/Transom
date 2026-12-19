@@ -2,6 +2,7 @@ import { useMemo, type ReactNode } from 'react'
 import type { ActionBodies } from './api/actions'
 import type { Branch, FileDiff, FileStatus, Stash } from './api/types'
 import { plural, shortHash } from './lib/format'
+import { discardable } from './lib/submodule'
 import { useStatus } from './queries'
 import { useRepo } from './repo'
 import { toast } from './state/toast'
@@ -21,6 +22,69 @@ export function useActions() {
   return useMemo(() => {
     const branch = status?.branch ?? ''
     const target = branch || 'HEAD'
+
+    /** Asks, then discards the unstaged changes to files. note follows what is discarded, in the dialog. */
+    const discard = (files: FileStatus[], note?: string) => {
+      if (files.length === 0) return
+      const paths = files.map((f) => f.path)
+      // Untracked files, and files added with git add -N (whose unstaged
+      // change is "added"), have no staged version to go back to: they are deleted.
+      const fresh = files.filter((f) => f.unstaged === 'untracked' || f.unstaged === 'added').length
+      // A submodule checks out the commit recorded for it again; the
+      // server refuses when that would leave a commit or a change behind.
+      const subs = files.filter((f) => f.submodule).length
+      const tracked = files.length - fresh - subs
+      const word = files.some((f) => f.unstaged === 'added') ? 'new' : 'untracked'
+      let body: ReactNode
+      if (files.length === 1 && subs) {
+        body =
+          files[0].unstaged === 'deleted' ? (
+            <>
+              The folder <Code>{paths[0]}</Code> comes back empty, as a fresh clone has it. Run{' '}
+              <Code>git submodule update</Code> to check it out again.
+            </>
+          ) : (
+            <>
+              <Code>{paths[0]}</Code> goes back to the commit recorded for it, checked out without a branch. Its
+              branches stay as they are, and so do changes to its own files.
+            </>
+          )
+      } else if (files.length === 1) {
+        body = (
+          <>
+            <Code>{paths[0]}</Code>{' '}
+            {fresh ? `is ${word} and will be deleted.` : 'goes back to its last staged version.'}
+          </>
+        )
+      } else {
+        const parts = [
+          tracked > 0 && `${plural(tracked, 'file goes', 'files go')} back to the last staged version`,
+          fresh > 0 && `${plural(fresh, `${word} file is`, `${word} files are`)} deleted`,
+          subs > 0 && `${plural(subs, 'submodule goes', 'submodules go')} back to the recorded commit`,
+        ].filter(Boolean)
+        body = `${parts.join(', and ')}.`
+      }
+      const lost = tracked + fresh > 0
+      openDialog({
+        type: 'confirm',
+        title:
+          files.length > 1
+            ? `Discard changes to ${files.length} files?`
+            : subs
+              ? 'Discard changes to this submodule?'
+              : 'Discard changes to this file?',
+        body: (
+          <>
+            {body}
+            {note && ` ${note}`}
+            {lost && ' This cannot be undone.'}
+          </>
+        ),
+        confirm: fresh === files.length ? 'Delete' : 'Discard',
+        danger: lost,
+        action: () => run('discard', { paths }, { fail: 'Could not discard changes' }),
+      })
+    }
 
     return {
       fetch: () => run('fetch', undefined, { ok: 'Fetched from all remotes', fail: 'Fetch failed' }),
@@ -208,59 +272,23 @@ export function useActions() {
         })
       },
 
-      discard: (files: FileStatus[]) => {
-        const paths = files.map((f) => f.path)
-        // Untracked files, and files added with git add -N (whose unstaged
-        // change is "added"), have no staged version to go back to: they are deleted.
-        const fresh = files.filter((f) => f.unstaged === 'untracked' || f.unstaged === 'added').length
-        // A submodule checks out the commit recorded for it again; the
-        // server refuses when that would leave a commit or a change behind.
-        const subs = files.filter((f) => f.submodule).length
-        const tracked = files.length - fresh - subs
-        const word = files.some((f) => f.unstaged === 'added') ? 'new' : 'untracked'
-        let body: ReactNode
-        if (files.length === 1 && subs) {
-          body =
-            files[0].unstaged === 'deleted' ? (
-              <>
-                The folder <Code>{paths[0]}</Code> comes back empty, as a fresh clone has it. Run{' '}
-                <Code>git submodule update</Code> to check it out again.
-              </>
-            ) : (
-              <>
-                <Code>{paths[0]}</Code> goes back to the commit recorded for it, checked out without a branch. Its
-                branches stay as they are, and so do changes to its own files.
-              </>
-            )
-        } else if (files.length === 1) {
-          body = (
-            <>
-              <Code>{paths[0]}</Code>{' '}
-              {fresh ? `is ${word} and will be deleted.` : 'goes back to its last staged version.'}
-            </>
-          )
-        } else {
-          const parts = [
-            tracked > 0 && `${plural(tracked, 'file goes', 'files go')} back to the last staged version`,
-            fresh > 0 && `${plural(fresh, `${word} file is`, `${word} files are`)} deleted`,
-            subs > 0 && `${plural(subs, 'submodule goes', 'submodules go')} back to the recorded commit`,
-          ].filter(Boolean)
-          body = `${parts.join(', and ')}.`
-        }
-        const lost = tracked + fresh > 0
-        openDialog({
-          type: 'confirm',
-          title:
-            files.length > 1
-              ? `Discard changes to ${files.length} files?`
-              : subs
-                ? 'Discard changes to this submodule?'
-                : 'Discard changes to this file?',
-          body: lost ? <>{body} This cannot be undone.</> : body,
-          confirm: fresh === files.length ? 'Delete' : 'Discard',
-          danger: lost,
-          action: () => run('discard', { paths }, { fail: 'Could not discard changes' }),
-        })
+      discard: (files: FileStatus[]) => discard(files),
+
+      /**
+       * Asks, then discards every unstaged change in files, the working
+       * copy's status, that can be discarded whole (see discardable). Only
+       * those the dialog counted go, not any that show up while it is open.
+       */
+      discardAll: (files: FileStatus[]) => {
+        const conflicts = files.filter((f) => f.conflict).length
+        discard(
+          discardable(files),
+          conflicts === 0
+            ? undefined
+            : conflicts === 1
+              ? 'The file with conflicts stays as it is.'
+              : `The ${conflicts} files with conflicts stay as they are.`,
+        )
       },
 
       commit: (message: string, amend: boolean) =>

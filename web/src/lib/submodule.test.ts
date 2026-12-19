@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FileStatus, Submodule } from '../api/types'
-import { isRepo, repoChange, submoduleNotes, wholeChange } from './submodule'
+import { discardable, isRepo, repoChange, submoduleNotes, wholeChange } from './submodule'
 
 const file: FileStatus = { path: 'src/a.ts', unstaged: 'modified' }
 const moved: FileStatus = { path: 'vendor/lib', unstaged: 'modified', submodule: { commit: true } }
@@ -56,6 +56,19 @@ describe('wholeChange', () => {
 
   it('lets a submodule whose folder was removed be put back', () => {
     expect(wholeChange({ path: 'vendor/lib', unstaged: 'deleted', submodule: {} }, false)).toBe(true)
+  })
+})
+
+describe('discardable', () => {
+  it('takes every unstaged change that can be discarded whole', () => {
+    const untracked: FileStatus = { path: 'new.txt', unstaged: 'untracked' }
+    expect(discardable([file, moved, untracked])).toEqual([file, moved, untracked])
+  })
+
+  it('leaves out staged-only files, conflicts, nested repositories and changes inside a submodule', () => {
+    const stagedOnly: FileStatus = { path: 'b.ts', staged: 'modified' }
+    const conflict: FileStatus = { path: 'c.ts', unstaged: 'modified', conflict: true }
+    expect(discardable([stagedOnly, conflict, nested, dirty, file])).toEqual([file])
   })
 })
 
