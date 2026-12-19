@@ -1,5 +1,6 @@
+import { graphRefs, type GraphRef } from '../../lib/followed'
 import { useRefs } from '../../queries'
-import { graphRefs, type GraphRef, type GraphViewState } from './useGraphView'
+import type { GraphViewState } from './useGraphView'
 
 const kindOrder: GraphRef['kind'][] = ['branch', 'remote', 'tag']
 
@@ -16,13 +17,9 @@ export function OutsideGraph({ rev, view }: { rev: string; view: GraphViewState 
     .filter((r) => r.hash === rev)
     .sort((a, b) => kindOrder.indexOf(a.kind) - kindOrder.indexOf(b.kind))[0]
   const add = () => {
-    if (!pointing) return
-    // Hiding counts in every scope but the current branch's.
-    const unhide = pointing.kind === 'branch' && view.scope !== 'current' && view.hidden.has(pointing.name)
-    if (unhide) view.toggleHidden(pointing.name)
-    else if (!view.shown.includes(pointing.ref)) view.toggleShown(pointing.ref)
+    if (pointing && !view.followed.has(pointing.ref)) view.toggle(pointing.ref)
   }
-  const unreachable = view.scope === 'all' && view.hidden.size === 0
+  const unreachable = view.scope === 'all' && view.changed.hidden.size === 0
 
   return (
     <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2 text-small text-muted">

@@ -1,0 +1,174 @@
+{
+  "about": "Which refs a history graph view follows. followedRefs is tested on these cases in followed.test.ts, and logRevs in TestGraphView (internal/git/repo_test.go), which first checks that its repository has these refs. Upstreams are remote branches, by short name; refs to hide and show, and those followed, by full name.",
+  "branches": [
+    { "name": "main", "upstream": "origin/main", "current": true },
+    { "name": "topic", "upstream": "origin/topic" },
+    { "name": "also-main", "upstream": "origin/main" },
+    { "name": "local-only" }
+  ],
+  "remotes": { "origin": ["main", "topic", "theirs"] },
+  "tags": ["v1"],
+  "cases": [
+    {
+      "name": "all",
+      "scope": "all",
+      "follows": [
+        "refs/heads/also-main",
+        "refs/heads/local-only",
+        "refs/heads/main",
+        "refs/heads/topic",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/theirs",
+        "refs/remotes/origin/topic",
+        "refs/tags/v1"
+      ]
+    },
+    {
+      "name": "local and what it tracks",
+      "scope": "local",
+      "follows": [
+        "refs/heads/also-main",
+        "refs/heads/local-only",
+        "refs/heads/main",
+        "refs/heads/topic",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/topic"
+      ]
+    },
+    {
+      "name": "current and what it tracks",
+      "scope": "current",
+      "follows": ["refs/heads/main", "refs/remotes/origin/main"]
+    },
+    {
+      "name": "all but a hidden branch and what it tracks",
+      "scope": "all",
+      "hide": ["refs/heads/topic"],
+      "follows": [
+        "refs/heads/also-main",
+        "refs/heads/local-only",
+        "refs/heads/main",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/theirs",
+        "refs/tags/v1"
+      ]
+    },
+    {
+      "name": "all but a hidden branch, whose upstream a followed branch also tracks",
+      "scope": "all",
+      "hide": ["refs/heads/main"],
+      "follows": [
+        "refs/heads/also-main",
+        "refs/heads/local-only",
+        "refs/heads/topic",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/theirs",
+        "refs/remotes/origin/topic",
+        "refs/tags/v1"
+      ]
+    },
+    {
+      "name": "local, one hidden with its upstream",
+      "scope": "local",
+      "hide": ["refs/heads/topic"],
+      "follows": ["refs/heads/also-main", "refs/heads/local-only", "refs/heads/main", "refs/remotes/origin/main"]
+    },
+    {
+      "name": "local but an upstream",
+      "scope": "local",
+      "hide": ["refs/remotes/origin/topic"],
+      "follows": [
+        "refs/heads/also-main",
+        "refs/heads/local-only",
+        "refs/heads/main",
+        "refs/heads/topic",
+        "refs/remotes/origin/main"
+      ]
+    },
+    {
+      "name": "all but remote branches and a tag",
+      "scope": "all",
+      "hide": ["refs/remotes/origin/topic", "refs/remotes/origin/theirs", "refs/tags/v1"],
+      "follows": [
+        "refs/heads/also-main",
+        "refs/heads/local-only",
+        "refs/heads/main",
+        "refs/heads/topic",
+        "refs/remotes/origin/main"
+      ]
+    },
+    {
+      "name": "all, a hidden ref added back",
+      "scope": "all",
+      "hide": ["refs/tags/v1"],
+      "show": ["refs/tags/v1"],
+      "follows": [
+        "refs/heads/also-main",
+        "refs/heads/local-only",
+        "refs/heads/main",
+        "refs/heads/topic",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/theirs",
+        "refs/remotes/origin/topic",
+        "refs/tags/v1"
+      ]
+    },
+    {
+      "name": "current, whatever is hidden",
+      "scope": "current",
+      "hide": ["refs/heads/main"],
+      "follows": ["refs/heads/main", "refs/remotes/origin/main"]
+    },
+    {
+      "name": "current and a remote branch",
+      "scope": "current",
+      "show": ["refs/remotes/origin/theirs"],
+      "follows": ["refs/heads/main", "refs/remotes/origin/main", "refs/remotes/origin/theirs"]
+    },
+    {
+      "name": "local and a tag",
+      "scope": "local",
+      "hide": ["refs/heads/topic"],
+      "show": ["refs/tags/v1"],
+      "follows": [
+        "refs/heads/also-main",
+        "refs/heads/local-only",
+        "refs/heads/main",
+        "refs/remotes/origin/main",
+        "refs/tags/v1"
+      ]
+    },
+    {
+      "name": "local, a hidden branch added back without its upstream",
+      "scope": "local",
+      "hide": ["refs/heads/topic"],
+      "show": ["refs/heads/topic"],
+      "follows": [
+        "refs/heads/also-main",
+        "refs/heads/local-only",
+        "refs/heads/main",
+        "refs/heads/topic",
+        "refs/remotes/origin/main"
+      ]
+    },
+    {
+      "name": "local and a ref that does not exist",
+      "scope": "local",
+      "show": ["refs/heads/vanished"],
+      "follows": [
+        "refs/heads/also-main",
+        "refs/heads/local-only",
+        "refs/heads/main",
+        "refs/heads/topic",
+        "refs/remotes/origin/main",
+        "refs/remotes/origin/topic"
+      ]
+    },
+    {
+      "name": "local, every branch hidden",
+      "scope": "local",
+      "hide": ["refs/heads/main", "refs/heads/topic", "refs/heads/also-main", "refs/heads/local-only"],
+      "follows": []
+    }
+  ]
+}

@@ -74,7 +74,7 @@ const repoPath = (repo: string, rest: string) => `/repos/${encodeURIComponent(re
 export interface GraphView {
   /** 'auto' leaves it to the server, which picks Refs.defaultScope. */
   scope: GraphScope | 'auto'
-  /** Local branches left out, with the remote branches they track. */
+  /** Branches, remote branches or tags left out, by full name; a local branch takes the branch it tracks with it. */
   hide: readonly string[]
   /** Branches, remote branches or tags added to the scope, by full name. */
   show: readonly string[]

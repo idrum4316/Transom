@@ -263,6 +263,46 @@ html[data-theme='light'] {
     text-overflow: ellipsis;
     white-space: nowrap;
   }
+  /* A ref's row, with an eye that shows on hover to put it in the graph or take it out */
+  .sbrow {
+    position: relative;
+  }
+  .sbrow > .eye {
+    position: absolute;
+    top: 2px;
+    right: 2px;
+    opacity: 0;
+  }
+  .sbrow:hover > .eye,
+  .sbrow:focus-within > .eye {
+    opacity: 1;
+  }
+  .sbrow:hover > .sb,
+  .sbrow:focus-within > .sb {
+    padding-right: 34px;
+  }
+  .sbrow:hover .meta,
+  .sbrow:focus-within .meta {
+    display: none;
+  }
+  .sbrow > .eye[aria-disabled] {
+    cursor: default;
+  }
+  .sbrow:hover > .eye[aria-disabled],
+  .sbrow:focus-within > .eye[aria-disabled] {
+    opacity: 0.4;
+  }
+  .sbrow > .eye[aria-disabled]:hover {
+    background: none;
+    color: var(--muted);
+  }
+  /* Not in the graph */
+  .sbrow[data-out] > .sb {
+    color: var(--muted);
+  }
+  .sbrow[data-out] .dot {
+    opacity: 0.35;
+  }
   .dot {
     width: 9px;
     height: 9px;
