@@ -2,7 +2,7 @@ import { useMemo, type ReactNode } from 'react'
 import type { ActionBodies } from './api/actions'
 import type { Branch, FileDiff, FileStatus, Stash } from './api/types'
 import { plural, shortHash } from './lib/format'
-import { discardable } from './lib/submodule'
+import { canDiscard } from './lib/submodule'
 import { useStatus } from './queries'
 import { useRepo } from './repo'
 import { toast } from './state/toast'
@@ -276,13 +276,13 @@ export function useActions() {
 
       /**
        * Asks, then discards every unstaged change in files, the working
-       * copy's status, that can be discarded whole (see discardable). Only
+       * copy's status, that can be discarded whole (see canDiscard). Only
        * those the dialog counted go, not any that show up while it is open.
        */
       discardAll: (files: FileStatus[]) => {
         const conflicts = files.filter((f) => f.conflict).length
         discard(
-          discardable(files),
+          files.filter(canDiscard),
           conflicts === 0
             ? undefined
             : conflicts === 1

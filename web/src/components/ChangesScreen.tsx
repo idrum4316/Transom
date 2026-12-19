@@ -6,7 +6,7 @@ import type { FileStatus } from '../api/types'
 import { tint } from '../lib/colors'
 import { plural, stateLabel } from '../lib/format'
 import { modKey } from '../lib/platform'
-import { discardable, isRepo, repoChange, wholeChange } from '../lib/submodule'
+import { canDiscard, isRepo, repoChange, wholeChange } from '../lib/submodule'
 import { useHeadColor } from '../lanes'
 import { useStatus } from '../queries'
 import { useRepo, useRepoLinks } from '../repo'
@@ -194,7 +194,8 @@ export function ChangesScreen() {
   const state = status?.state ?? ''
 
   // Rows that cannot be staged or discarded whole (see wholeChange) offer
-  // neither; their diff says why.
+  // neither; their diff says why. A file with conflicts is staged once
+  // resolved, but has no version to discard back to (see canDiscard).
   const rowMenu = (e: Entry) => (): MenuEntry[] => {
     const whole = wholeChange(e.file, e.staged)
     return [
@@ -202,8 +203,8 @@ export function ChangesScreen() {
         (e.staged
           ? { label: 'Unstage', icon: 'minus', onSelect: () => actions.unstage([e.file.path]) }
           : { label: 'Stage', icon: 'plus', onSelect: () => actions.stage([e.file.path]) }),
-      whole &&
-        !e.staged && {
+      !e.staged &&
+        canDiscard(e.file) && {
           label: 'Discard changes…',
           icon: 'undo',
           danger: true,
@@ -243,7 +244,9 @@ export function ChangesScreen() {
               <RowButton icon="minus" label="Unstage" onClick={() => actions.unstage([e.file.path])} />
             ) : (
               <>
-                <RowButton icon="undo" label="Discard changes" onClick={() => actions.discard([e.file])} />
+                {canDiscard(e.file) && (
+                  <RowButton icon="undo" label="Discard changes" onClick={() => actions.discard([e.file])} />
+                )}
                 <RowButton icon="plus" label="Stage" onClick={() => actions.stage([e.file.path])} />
               </>
             )}
@@ -309,7 +312,7 @@ export function ChangesScreen() {
                 title="Changes"
                 count={unstaged.length}
                 actions={[
-                  discardable(files).length > 0 && {
+                  files.some(canDiscard) && {
                     label: 'Discard all',
                     danger: true,
                     onClick: () => actions.discardAll(files),

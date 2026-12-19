@@ -31,10 +31,11 @@ export function repoChange(file: FileStatus, staged: boolean): { label: string; 
 }
 
 /**
- * Whether a row of the working copy can be staged (or unstaged) and
- * discarded as a whole. A nested repository cannot. Nor can a submodule
- * whose only changes are to its own files: those are committed in the
- * submodule, and staging it here records nothing.
+ * Whether a row of the working copy can be staged (or unstaged) and, but
+ * for a conflict (see canDiscard), discarded as a whole. A nested
+ * repository cannot. Nor can a submodule whose only changes are to its own
+ * files: those are committed in the submodule, and staging it here records
+ * nothing.
  */
 export function wholeChange(file: FileStatus, staged: boolean): boolean {
   if (staged || file.conflict) return true
@@ -43,12 +44,12 @@ export function wholeChange(file: FileStatus, staged: boolean): boolean {
 }
 
 /**
- * The unstaged changes that discarding all of them takes back: every one
- * that can be discarded whole, but for conflicts. Git refuses to restore a
- * conflicted file until it is resolved, and refuses the rest along with it.
+ * Whether a file's unstaged change can be discarded whole. One with
+ * conflicts cannot: the index holds each side of it instead of one version
+ * to go back to, and git refuses to restore it until it is resolved.
  */
-export function discardable(files: FileStatus[]): FileStatus[] {
-  return files.filter((f) => f.unstaged && !f.conflict && wholeChange(f, false))
+export function canDiscard(file: FileStatus): boolean {
+  return !!file.unstaged && !file.conflict && wholeChange(file, false)
 }
 
 /** One thing the sidebar says of a submodule: words, or the commit checked out beside the one recorded. */

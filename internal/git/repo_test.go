@@ -208,6 +208,33 @@ func TestDiscardIntentToAdd(t *testing.T) {
 	}
 }
 
+// A file with conflicts has no one version to go back to. Discarding it is
+// refused in git's place, and before anything else asked for is discarded.
+func TestDiscardConflict(t *testing.T) {
+	r := newTestRepo(t)
+	r.write("a.txt", "base\n")
+	r.write("b.txt", "base\n")
+	r.commit("base")
+	r.git("switch", "-q", "-c", "side")
+	r.write("a.txt", "side\n")
+	r.commit("side change")
+	r.git("switch", "-q", "main")
+	r.write("a.txt", "main\n")
+	r.commit("main change")
+	if _, err := r.Merge(ctx, "side"); err == nil {
+		t.Fatal("the merge did not stop on a conflict")
+	}
+	r.write("b.txt", "edited\n")
+
+	err := r.Discard(ctx, []string{"b.txt", "a.txt"})
+	if !errors.Is(err, ErrInvalid) || !strings.Contains(err.Error(), "a.txt has conflicts") {
+		t.Fatalf("err = %v, want a refusal naming a.txt", err)
+	}
+	if got, _ := r.file("b.txt"); got != "edited\n" {
+		t.Errorf("b.txt = %q, want it left as it was", got)
+	}
+}
+
 func TestPathChunks(t *testing.T) {
 	if got := pathChunks(nil); len(got) != 0 {
 		t.Errorf("no paths = %q, want no chunks", got)
