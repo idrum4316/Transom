@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { FileStatus, Submodule } from '../api/types'
-import { discardable, isRepo, repoChange, submoduleNotes, wholeChange } from './submodule'
+import { canDiscard, isRepo, repoChange, submoduleNotes, wholeChange } from './submodule'
 
 const file: FileStatus = { path: 'src/a.ts', unstaged: 'modified' }
 const moved: FileStatus = { path: 'vendor/lib', unstaged: 'modified', submodule: { commit: true } }
@@ -59,16 +59,18 @@ describe('wholeChange', () => {
   })
 })
 
-describe('discardable', () => {
-  it('takes every unstaged change that can be discarded whole', () => {
-    const untracked: FileStatus = { path: 'new.txt', unstaged: 'untracked' }
-    expect(discardable([file, moved, untracked])).toEqual([file, moved, untracked])
+describe('canDiscard', () => {
+  it('lets every unstaged change that can be discarded whole be discarded', () => {
+    expect(canDiscard(file)).toBe(true)
+    expect(canDiscard(moved)).toBe(true)
+    expect(canDiscard({ path: 'new.txt', unstaged: 'untracked' })).toBe(true)
   })
 
-  it('leaves out staged-only files, conflicts, nested repositories and changes inside a submodule', () => {
-    const stagedOnly: FileStatus = { path: 'b.ts', staged: 'modified' }
-    const conflict: FileStatus = { path: 'c.ts', unstaged: 'modified', conflict: true }
-    expect(discardable([stagedOnly, conflict, nested, dirty, file])).toEqual([file])
+  it('holds back staged-only files, conflicts, nested repositories and changes inside a submodule', () => {
+    expect(canDiscard({ path: 'b.ts', staged: 'modified' })).toBe(false)
+    expect(canDiscard({ path: 'c.ts', unstaged: 'modified', conflict: true })).toBe(false)
+    expect(canDiscard(nested)).toBe(false)
+    expect(canDiscard(dirty)).toBe(false)
   })
 })
 

@@ -74,7 +74,9 @@ func (r *Repo) UnstageAll(ctx context.Context) error {
 // detached; changes to its files are its own and stay. It is refused when
 // that commit is the one it has, or when the one it has would be left
 // behind; see checkoutRecorded. A nested repository is refused: it is a
-// whole repository, not a new file.
+// whole repository, not a new file. So is a file with conflicts: the index
+// holds each side of it instead of one version to go back to. Any refusal
+// comes before anything is discarded.
 func (r *Repo) Discard(ctx context.Context, paths []string) error {
 	if err := checkPaths(paths); err != nil {
 		return err
@@ -88,6 +90,10 @@ func (r *Repo) Discard(ctx context.Context, paths []string) error {
 	if err != nil {
 		return err
 	}
+	conflicts, err := r.pathSet(ctx, []string{"diff-files", "-z", "--name-only", "--diff-filter=U", "--"}, paths)
+	if err != nil {
+		return err
+	}
 	links, err := r.gitlinks(ctx, paths)
 	if err != nil {
 		return err
@@ -96,6 +102,8 @@ func (r *Repo) Discard(ctx context.Context, paths []string) error {
 	submodules := map[string]string{}
 	for _, p := range paths {
 		switch {
+		case conflicts[p]:
+			return invalidf("%s has conflicts; resolve them before discarding it", p)
 		case untracked[strings.TrimSuffix(p, "/")+"/"]:
 			return errNested(strings.TrimSuffix(p, "/"), "Transom does not delete it. Delete the folder yourself if you no longer want it")
 		case untracked[p]:
