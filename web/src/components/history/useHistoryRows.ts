@@ -3,6 +3,7 @@ import type { Commit } from '../../api/types'
 import { useColorOf, useRecordCommitColors } from '../../lanes'
 import { layoutGraph, type GraphCommit, type GraphLayout } from '../../lib/graph'
 import { useLog, useRefs, useStatus } from '../../queries'
+import { hiddenLabels, withoutLabels } from '../../state/graphView'
 import type { NodeKind } from '../CommitGraph'
 import type { GraphViewState } from './useGraphView'
 
@@ -32,7 +33,13 @@ export function useHistoryRows(view: GraphViewState, q: string): HistoryRows {
   const recordCommitColors = useRecordCommitColors()
 
   const log = useLog(view.request, q)
-  const commits = useMemo(() => log.data?.pages.flat() ?? [], [log.data])
+  const loaded = useMemo(() => log.data?.pages.flat() ?? [], [log.data])
+  // Hidden branches lose their labels, and with them the colour they give their lane.
+  const labels = useMemo(
+    () => hiddenLabels(scope, hidden, shown, refs?.branches ?? []),
+    [scope, hidden, shown, refs?.branches],
+  )
+  const commits = useMemo(() => withoutLabels(loaded, labels), [loaded, labels])
   const fileCount = status?.files.length ?? 0
   const head = status?.head ?? ''
 
