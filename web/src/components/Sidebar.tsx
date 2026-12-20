@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router'
 import { useActions } from '../actions'
 import type { Branch, RemoteBranch, Stash, Submodule, Tag } from '../api/types'
 import { branchCommands as bc, menuEntries, runIfEnabled, stashCommands as sc, tagCommands as tc, useRepoCtx } from '../commands'
+import { entryBranches, groupBranches } from '../lib/branchgroups'
 import { sortBranches, tint } from '../lib/colors'
 import { plural, shortAge, shortDate, shortHash } from '../lib/format'
 import { submoduleNotes, type SubmoduleNote } from '../lib/submodule'
@@ -83,6 +84,9 @@ export function Sidebar({ selected, view }: { selected?: string; view: GraphView
   const [openRemotes, setOpenRemotes] = useState<Record<string, boolean>>({})
   const [allTags, setAllTags] = useState(false)
   const [allBranches, setAllBranches] = useState(false)
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({})
+  // The group holding the checked-out branch when it was last opened for it.
+  const [openedFor, setOpenedFor] = useState<string>()
 
   const changes = status?.files.length ?? 0
   const show = (hash: string) => navigate(links.history(hash))
@@ -154,12 +158,81 @@ export function Sidebar({ selected, view }: { selected?: string; view: GraphView
     ]
   }
 
-  // In display order, with the checked-out branch always within the first few
-  // so a long list can be cut short without hiding it.
+  // In display order, branches that share a prefix grouped, with the checked-out
+  // branch's entry always within the first few so a long list can be cut short
+  // without hiding it.
   const branches = refs ? sortBranches(refs.branches, refs.defaultBranch) : []
-  const currentAt = branches.findIndex((b) => b.current)
-  if (currentAt >= BRANCHES_SHOWN) branches.splice(1, 0, ...branches.splice(currentAt, 1))
-  const shownBranches = allBranches ? branches : branches.slice(0, BRANCHES_SHOWN)
+  const entries = refs ? groupBranches(branches, refs.defaultBranch) : []
+  const currentAt = entries.findIndex((e) => entryBranches(e).some((b) => b.current))
+  if (currentAt >= BRANCHES_SHOWN) entries.splice(1, 0, ...entries.splice(currentAt, 1))
+  const shownEntries = allBranches ? entries : entries.slice(0, BRANCHES_SHOWN)
+
+  // A group opens when the branch checked out comes to be in it, and otherwise
+  // stays as it was last left: closed, at first.
+  const currentEntry = entries[currentAt]
+  const currentGroup = currentEntry && 'prefix' in currentEntry ? currentEntry.prefix : undefined
+  if (currentGroup !== openedFor) {
+    setOpenedFor(currentGroup)
+    if (currentGroup) setOpenGroups((o) => ({ ...o, [currentGroup]: true }))
+  }
+
+  // A branch's row; in a group, indented and named without the group's prefix.
+  const branchRow = (b: Branch, group?: string) => {
+    const color = colorOf(b.name)
+    const meta = branchMeta(b)
+    const active = selected === b.hash
+    const ref = `refs/heads/${b.name}`
+    const out = !view.followed.has(ref)
+    return (
+      <WithContextMenu key={b.name} entries={branchMenu(b)}>
+        <div className="sbrow" data-out={out || undefined}>
+          <button
+            className={group ? 'sb pl-9' : 'sb'}
+            style={{
+              background: out ? undefined : tint(color, b.current ? 12 : 7),
+              boxShadow: active ? `inset 0 0 0 1px ${tint(color, 45)}` : undefined,
+            }}
+            title={`${b.name}\nDouble-click to check out`}
+            onClick={() => show(b.hash)}
+            onDoubleClick={() => runIfEnabled(bc.checkout, { ...repo, name: b.name, local: b })}
+          >
+            <span
+              className="dot"
+              style={{ background: color, boxShadow: b.current ? `0 0 0 3px ${tint(color, 25)}` : undefined }}
+            />
+            <span className={`grow mono text-small${b.current ? ' font-medium' : ''}`}>
+              {group ? b.name.slice(group.length + 1) : b.name}
+            </span>
+            <span className="meta" style={meta.strong && !out ? { color, fontWeight: 600 } : undefined}>
+              {meta.text}
+            </span>
+          </button>
+          <GraphEye view={view} refName={ref} name={b.name} />
+        </div>
+      </WithContextMenu>
+    )
+  }
+
+  const groupRows = (prefix: string, members: Branch[]) => {
+    const open = openGroups[prefix] ?? false
+    // Muted, as a branch is, when none of the group's branches is in the graph.
+    const out = members.every((b) => !view.followed.has(`refs/heads/${b.name}`))
+    return (
+      <div key={`${prefix}/`}>
+        <button
+          className={out ? 'sb text-muted' : 'sb'}
+          aria-expanded={open}
+          onClick={() => setOpenGroups((o) => ({ ...o, [prefix]: !open }))}
+        >
+          <Icon name={open ? 'chevron-down' : 'chevron-right'} className="text-muted" />
+          <span className="grow mono text-small">{prefix}/</span>
+          <span className="meta">{plural(members.length, 'branch', 'branches')}</span>
+        </button>
+        {open && members.map((b) => branchRow(b, prefix))}
+      </div>
+    )
+  }
+
   const tags = refs?.tags ?? []
   const shownTags = allTags ? tags : tags.slice(0, TAGS_SHOWN)
 
@@ -183,40 +256,8 @@ export function Sidebar({ selected, view }: { selected?: string; view: GraphView
 
       <div>
         <p className="side-h">Local branches</p>
-        {shownBranches.map((b) => {
-          const color = colorOf(b.name)
-          const meta = branchMeta(b)
-          const active = selected === b.hash
-          const ref = `refs/heads/${b.name}`
-          const out = !view.followed.has(ref)
-          return (
-            <WithContextMenu key={b.name} entries={branchMenu(b)}>
-              <div className="sbrow" data-out={out || undefined}>
-                <button
-                  className="sb"
-                  style={{
-                    background: out ? undefined : tint(color, b.current ? 12 : 7),
-                    boxShadow: active ? `inset 0 0 0 1px ${tint(color, 45)}` : undefined,
-                  }}
-                  title={`${b.name}\nDouble-click to check out`}
-                  onClick={() => show(b.hash)}
-                  onDoubleClick={() => runIfEnabled(bc.checkout, { ...repo, name: b.name, local: b })}
-                >
-                  <span
-                    className="dot"
-                    style={{ background: color, boxShadow: b.current ? `0 0 0 3px ${tint(color, 25)}` : undefined }}
-                  />
-                  <span className={`grow mono text-small${b.current ? ' font-medium' : ''}`}>{b.name}</span>
-                  <span className="meta" style={meta.strong && !out ? { color, fontWeight: 600 } : undefined}>
-                    {meta.text}
-                  </span>
-                </button>
-                <GraphEye view={view} refName={ref} name={b.name} />
-              </div>
-            </WithContextMenu>
-          )
-        })}
-        {branches.length > BRANCHES_SHOWN && (
+        {shownEntries.map((e) => ('branch' in e ? branchRow(e.branch) : groupRows(e.prefix, e.branches)))}
+        {entries.length > BRANCHES_SHOWN && (
           <button className="sb text-muted" onClick={() => setAllBranches(!allBranches)}>
             <Icon name={allBranches ? 'chevron-down' : 'chevron-right'} />
             {allBranches ? 'Show fewer' : `Show all ${branches.length} branches`}
