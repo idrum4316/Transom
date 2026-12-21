@@ -8,7 +8,7 @@ Transom is a single-binary, browser-based Git client. The Go server shells out t
 - `internal/git/` wraps the Git CLI and parses its output. Use these helpers rather than adding a Git library or calling `exec` directly.
 - `internal/server/` contains the JSON API (routes are listed in `server.go`), token/cookie authentication, static assets, background jobs, and the server-sent-event change feed. The sign-in page is plain HTML in `auth.go`.
 - `internal/tsgen/` generates the TypeScript API contract from Go types and doc comments.
-- `web/` is the React + TypeScript frontend (Vite, Tailwind, TanStack Query, React Router). API calls live in `web/src/api/`; commit-graph layout is in `web/src/lib/graph.ts`.
+- `web/` is the React + TypeScript frontend (Vite, Tailwind, TanStack Query, React Router). API calls live in `web/src/api/`, query keys and hooks in `web/src/queries.ts`, and UI mutation handlers in `web/src/actions.tsx`; commit-graph layout is in `web/src/lib/graph.ts`.
 - `web/embed.go` embeds `web/dist` with `go:embed`, producing the single deployable binary.
 
 ## Development commands
@@ -17,7 +17,7 @@ Run these from the repository root:
 
 | Command | Purpose |
 | --- | --- |
-| `make dev` | Run the API on `:7420` and Vite with hot reload on `:5173`; Vite proxies `/api`. |
+| `make dev` | Run the API on loopback `:7420` with `-no-auth` and Vite with hot reload on `:5173`; Vite proxies `/api`. Keep this unauthenticated setup loopback-only unless you deliberately configure a trusted non-loopback deployment. |
 | `make dev REPO=/path/to/repo` | Same, opening a specific repository. |
 | `make build` | Generate API types, build the frontend, and produce `./transom` (or `transom.exe`). |
 | `make web` | Build the frontend into `web/dist`. |
@@ -36,6 +36,7 @@ Use the provided cross-build targets (`make build-linux`, `make build-linux-arm6
 - Add or update tests beside the code (`*_test.go` or `*.test.ts`). Git tests use real temporary repositories and isolate HOME and Git configuration; preserve that pattern and never test mutating operations against a developer's repository or global config.
 - Route Git operations through `internal/git` so prompt suppression, locale, locking, cancellation, output limits, and error handling remain consistent. Mutations are serialized per repository.
 - Preserve the security boundaries: token authentication, Host checks when auth is disabled, and Go's cross-origin protection all protect an API that can run destructive Git commands as the user.
+- When adding an API action, update `internal/server/actions.go` and `web/src/api/actions.ts` together, including action names, request bodies, and `jobActions`; `TestActionNamesMatchClient` checks the names and job classification.
 - Fetch/pull/push run as asynchronous jobs; repository changes are published through one shared SSE watcher per repository while subscribed. Preserve those behaviors when changing the API or feed.
 - Run `make test` and `make lint` after relevant changes, and `make build` when changing embedded assets or startup/build behavior.
 
