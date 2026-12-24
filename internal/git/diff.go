@@ -69,10 +69,13 @@ type FileDiff struct {
 }
 
 // DiffRequest selects which diff to produce. With Commit set, the commit is
-// compared against its first parent. Otherwise Scope picks the working copy
+// compared against Base, or its first parent without one. Otherwise Scope picks the working copy
 // comparison: "staged" (HEAD to index) or "unstaged" (index to work tree).
 type DiffRequest struct {
-	Commit           string
+	Commit string
+	// Base is the commit or tree to compare Commit against, such as a
+	// Comparison's.
+	Base             string
 	Scope            string
 	Path             string
 	OldPath          string
@@ -140,13 +143,20 @@ func (r *Repo) diffCommand(ctx context.Context, req DiffRequest) (*diffCommand, 
 		if err := checkRev(req.Commit); err != nil {
 			return nil, err
 		}
-		parents, err := r.parents(ctx, req.Commit)
-		if err != nil {
-			return nil, err
-		}
-		base := r.emptyTreeHash(ctx)
-		if len(parents) > 0 {
-			base = parents[0]
+		base := req.Base
+		if base != "" {
+			if err := checkRev(base); err != nil {
+				return nil, err
+			}
+		} else {
+			parents, err := r.parents(ctx, req.Commit)
+			if err != nil {
+				return nil, err
+			}
+			base = r.emptyTreeHash(ctx)
+			if len(parents) > 0 {
+				base = parents[0]
+			}
 		}
 		c.args = append(c.args, base, req.Commit)
 		c.newBlob = req.Commit + ":" + req.Path

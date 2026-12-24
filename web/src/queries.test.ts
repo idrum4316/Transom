@@ -16,9 +16,11 @@ function seeded() {
     inGraph: keys.inGraph(id, 'abc', { scope: 'current', hide: [], show: ['refs/tags/v1'] }),
     commit: keys.commit(id, 'abc'),
     branches: keys.commitBranches(id, 'abc'),
+    comparison: keys.comparison(id, { from: 'refs/heads/main', to: 'refs/heads/fix' }),
     palette: keys.palette(id, 'fix'),
     recent: keys.recentCommits(id),
     commitDiff: keys.diff(id, { commit: 'abc', path: 'a.go' }, {}),
+    comparedDiff: keys.diff(id, { commit: 'abc', base: 'def', path: 'a.go' }, {}),
     stagedDiff: keys.diff(id, { scope: 'staged', path: 'a.go' }, {}),
     unstagedDiff: keys.diff(id, { scope: 'unstaged', path: 'b.go' }, { full: true }),
     otherRepo: keys.status('other'),
@@ -59,13 +61,23 @@ describe('refreshAfter', () => {
 })
 
 describe('refreshAfterRefsMoved', () => {
-  it('refreshes refs, history, commits and searches, but not the working copy', async () => {
+  it('refreshes refs, history, commits, comparisons and searches, but not the working copy', async () => {
     const { qc, all } = seeded()
     await refreshAfterRefsMoved(qc, id)
     const invalidated = Object.entries(all)
       .filter(([, key]) => qc.getQueryState(key)?.isInvalidated)
       .map(([name]) => name)
       .sort()
-    expect(invalidated).toEqual(['branches', 'commit', 'inGraph', 'log', 'logPage2', 'palette', 'recent', 'refs'])
+    expect(invalidated).toEqual([
+      'branches',
+      'commit',
+      'comparison',
+      'inGraph',
+      'log',
+      'logPage2',
+      'palette',
+      'recent',
+      'refs',
+    ])
   })
 })

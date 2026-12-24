@@ -109,7 +109,7 @@ export function Sidebar({ selected, view }: { selected?: string; view: GraphView
   const branchMenu = (b: Branch) => (): MenuEntry[] => {
     const ctx = { ...repo, name: b.name, local: b }
     return [
-      ...menuEntries(ctx, [bc.checkout, 'separator', bc.merge, bc.rebase, bc.createBranch, 'separator']),
+      ...menuEntries(ctx, [bc.checkout, bc.compare, 'separator', bc.merge, bc.rebase, bc.createBranch, 'separator']),
       ...graphEntries(`refs/heads/${b.name}`),
       ...menuEntries(ctx, [bc.copyName, bc.delete]),
     ]
@@ -118,7 +118,7 @@ export function Sidebar({ selected, view }: { selected?: string; view: GraphView
   const remoteMenu = (b: RemoteBranch) => (): MenuEntry[] => {
     const ctx = { ...repo, name: b.name }
     return [
-      ...menuEntries(ctx, [bc.checkout, bc.merge, bc.rebase, 'separator']),
+      ...menuEntries(ctx, [bc.checkout, bc.compare, bc.merge, bc.rebase, 'separator']),
       ...graphEntries(`refs/remotes/${b.name}`),
       ...menuEntries(ctx, [bc.copyName]),
     ]
@@ -127,7 +127,7 @@ export function Sidebar({ selected, view }: { selected?: string; view: GraphView
   const tagMenu = (t: Tag) => (): MenuEntry[] => {
     const ctx = { ...repo, tag: t }
     return [
-      ...menuEntries(ctx, [tc.checkout, tc.createBranch, 'separator']),
+      ...menuEntries(ctx, [tc.checkout, tc.compare, tc.createBranch, 'separator']),
       ...graphEntries(`refs/tags/${t.name}`),
       ...menuEntries(ctx, [tc.copyName, tc.delete]),
     ]

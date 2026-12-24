@@ -57,6 +57,21 @@ const (
 // GraphScopes lists every Scope constant a response may carry.
 var GraphScopes = []string{ScopeAll, ScopeLocal, ScopeCurrent}
 
+// Values of Comparison.Mode: what the file changes are taken against.
+const (
+	// CompareMergeBase takes To against where it and From diverged: what To
+	// changed since, as a pull request shows it.
+	CompareMergeBase = "merge-base"
+	// CompareDirect takes To against From as they are.
+	CompareDirect = "direct"
+	// CompareRange takes To against From's first parent: what the commits
+	// from From up to To changed together, both included.
+	CompareRange = "range"
+)
+
+// CompareModes lists every Compare constant.
+var CompareModes = []string{CompareMergeBase, CompareDirect, CompareRange}
+
 // Values of DiffLine.Kind.
 const (
 	LineContext = "ctx"

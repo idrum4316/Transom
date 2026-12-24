@@ -6,7 +6,7 @@ import { useCommit, useCommitBranches } from '../queries'
 import { useRepoLinks } from '../repo'
 import { useRepoId } from '../repoId'
 import { DiffPane, Side } from './DiffView'
-import { Counts, FileIcon, FilePath, KindChip } from './FileRow'
+import { FileNav, FilesHeading } from './FileLists'
 import { searchFor } from './history/lastSearch'
 
 /** The file diff screen: a commit's files on the left, one file's diff on the right. */
@@ -58,10 +58,7 @@ export function DiffScreen() {
         className="hidden w-[300px] flex-none flex-col border-r border-line bg-panel md:flex"
       >
         <div className="flex h-[52px] flex-none items-center gap-2 border-b border-line px-4">
-          <span className="text-small font-semibold">Files changed</span>
-          <span className="cnt">{files.length}</span>
-          <span className="mono ml-auto text-small text-add">+{commit.additions}</span>
-          <span className="mono text-small text-del">−{commit.deletions}</span>
+          <FilesHeading {...commit} />
         </div>
         <div
           className="flex flex-none flex-col gap-2.5 border-b border-line px-4 py-3.5"
@@ -87,25 +84,7 @@ export function DiffScreen() {
             </span>
           </div>
         </div>
-        <div className="flex min-h-0 flex-col gap-0.5 overflow-y-auto px-2 py-2.5">
-          {files.map((f, i) => (
-            <Link
-              key={f.path}
-              className={`f flex-none${i === index ? ' font-medium' : ''}`}
-              to={links.diff(commit.hash, f.path)}
-              replace
-              aria-current={i === index ? 'page' : undefined}
-              style={i === index ? { background: tint(color, 13) } : undefined}
-            >
-              <FileIcon repo={f.submodule} />
-              <FilePath path={f.path} oldPath={f.oldPath} />
-              <KindChip kind={f.status} />
-              <span className="mono ml-auto flex-none text-label font-normal text-muted">
-                <Counts additions={f.additions} deletions={f.deletions} binary={f.binary} submodule={f.submodule} />
-              </span>
-            </Link>
-          ))}
-        </div>
+        <FileNav files={files} index={index} color={color} to={(p) => links.diff(commit.hash, p)} />
       </nav>
 
       {file ? (

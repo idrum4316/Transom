@@ -2,6 +2,7 @@ import type {
   ActionResult,
   Commit,
   CommitDetail,
+  Comparison,
   DirListing,
   ErrorCode,
   ErrorResponse,
@@ -16,14 +17,18 @@ import type {
   Status,
   Submodule,
 } from './types'
+import type { Compared } from '../lib/compare'
 import type { ActionBodies, ActionName, JobAction } from './actions'
 
 /** What starting an action answers: a Job for network actions, else the result. */
 export type ActionResponse<K extends ActionName> = K extends JobAction ? Job : ActionResult
 
-/** Which diff to load: a file in a commit, or a file in the working copy. */
+/**
+ * Which diff to load: a file in a commit, against its first parent or the
+ * base given, or a file in the working copy.
+ */
 export type DiffTarget =
-  | { commit: string; path: string; oldPath?: string }
+  | { commit: string; base?: string; path: string; oldPath?: string }
   | { scope: 'staged' | 'unstaged'; path: string; oldPath?: string }
 
 export class ApiError extends Error {
@@ -133,6 +138,10 @@ export const api = {
   commitBranches: (repo: string, rev: string, signal?: AbortSignal) =>
     request<string[]>(repoPath(repo, '/commits/' + encodeURIComponent(rev) + '/branches'), { signal }),
 
+  /** What differs between two branches, tags or commits. */
+  compare: (repo: string, { from, to, mode = 'merge-base' }: Compared, signal?: AbortSignal) =>
+    request<Comparison>(repoPath(repo, '/compare?' + new URLSearchParams({ from, to, mode })), { signal }),
+
   diff: (
     repo: string,
     target: DiffTarget,
@@ -140,8 +149,10 @@ export const api = {
     signal?: AbortSignal,
   ) => {
     const q = new URLSearchParams({ path: target.path })
-    if ('commit' in target) q.set('commit', target.commit)
-    else q.set('scope', target.scope)
+    if ('commit' in target) {
+      q.set('commit', target.commit)
+      if (target.base) q.set('base', target.base)
+    } else q.set('scope', target.scope)
     if (target.oldPath) q.set('oldPath', target.oldPath)
     if (opts.ignoreWhitespace) q.set('w', '1')
     if (opts.full) q.set('full', '1')

@@ -209,6 +209,7 @@ export function useCommandItems(setInput: (input: string) => void): Item[] {
     command(rc.push, repo)
     item('checkout-branch', 'branch', 'Checkout branch…', () => setInput('@'))
     command(rc.createBranch, repo)
+    command(rc.compare, repo)
     item('commit', 'edit', 'Commit changes…', () => navigate(links.changes()))
     command(rc.stageAll, repo)
     command(rc.unstageAll, repo)
@@ -230,6 +231,7 @@ export function useCommandItems(setInput: (input: string) => void): Item[] {
       command(cc.revert, selected)
       command(cc.createBranch, selected)
       command(cc.reset, selected)
+      command(cc.compare, selected)
       command(cc.copyHash, selected)
     }
     command(rc.pullRebase, repo)

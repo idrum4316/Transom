@@ -6,10 +6,12 @@ import { fullDate, initials, plural, reflow, shortHash } from '../lib/format'
 import { isRepo, repoChange } from '../lib/submodule'
 import { useCommit, useCommitBranches, useStatus } from '../queries'
 import { useRepoLinks } from '../repo'
-import { Counts, DiffBars, FileIcon, FilePath, KindChip } from './FileRow'
+import { ChangedFiles } from './FileLists'
+import { FileIcon, FilePath, KindChip } from './FileRow'
 import { Icon } from './Icon'
 
-const asideClass =
+/** The panel to the right of the history. */
+export const asideClass =
   'flex w-full flex-none flex-col gap-[18px] overflow-y-auto border-t border-line bg-panel2 px-[18px] pt-[18px] pb-5 md:w-[380px] md:border-t-0 md:border-l max-md:max-h-[45%]'
 
 function Meta({ commit, color }: { commit: CommitDetail; color: string }) {
@@ -120,33 +122,11 @@ export function CommitDetails({ rev, color }: { rev: string; color: string }) {
 
       <div className="h-px flex-none bg-line" />
 
-      <div className="flex flex-col gap-1">
-        <div className="flex items-center gap-2 px-0.5 pb-1.5">
-          <span className="text-small font-semibold">Files changed</span>
-          <span className="cnt">{commit.files.length}</span>
-          <span className="mono ml-auto text-small text-add">+{commit.additions}</span>
-          <span className="mono text-small text-del">−{commit.deletions}</span>
-        </div>
-        {commit.files.map((f) => (
-          <Link key={f.path} className="f" to={links.diff(commit.hash, f.path)}>
-            <FileIcon repo={f.submodule} />
-            <FilePath path={f.path} oldPath={f.oldPath} />
-            <KindChip kind={f.status} />
-            {/* A submodule has no lines to count: its label takes the place of the bars. */}
-            {!f.submodule && <DiffBars additions={f.additions} deletions={f.deletions} />}
-            <span
-              className={`mono flex-none text-right text-label text-muted ${f.submodule ? 'ml-auto' : 'w-12'}`}
-            >
-              <Counts additions={f.additions} deletions={f.deletions} binary={f.binary} submodule={f.submodule} />
-            </span>
-          </Link>
-        ))}
-        {commit.files.length === 0 && (
-          <p className="m-0 px-2.5 text-small text-muted">
-            {commit.parents.length > 1 ? 'A clean merge: no changes of its own.' : 'No files changed.'}
-          </p>
-        )}
-      </div>
+      <ChangedFiles
+        changes={commit}
+        to={(path) => links.diff(commit.hash, path)}
+        empty={commit.parents.length > 1 ? 'A clean merge: no changes of its own.' : 'No files changed.'}
+      />
 
       <div className="mt-auto grid grid-cols-3 gap-2 pt-2">
         {[cc.cherryPick, cc.revert, cc.createBranch].map((cmd) => (

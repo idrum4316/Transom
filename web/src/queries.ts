@@ -15,6 +15,7 @@ import { actionRefreshes, type ActionName, type Refresh } from './api/actions'
 import { api, type DiffTarget, type GraphView } from './api/client'
 import type { Change, FileDiff, Status } from './api/types'
 import { followChanges, staleAfter, useFeedLive } from './feed'
+import type { Compared } from './lib/compare'
 import { highlight } from './highlight/client'
 import { canHighlight, highlightDiff, needsWholeFile, type DiffHighlights } from './highlight/diff'
 import { useRepoId } from './repoId'
@@ -35,6 +36,8 @@ export const keys = {
   commits: (id: string) => ['repo', id, 'commit'] as const,
   commit: (id: string, rev: string) => ['repo', id, 'commit', rev] as const,
   commitBranches: (id: string, rev: string) => ['repo', id, 'commit', rev, 'branches'] as const,
+  comparisons: (id: string) => ['repo', id, 'compare'] as const,
+  comparison: (id: string, c: Compared) => ['repo', id, 'compare', c.from, c.to, c.mode ?? 'merge-base'] as const,
   paletteSearches: (id: string) => ['repo', id, 'palette'] as const,
   palette: (id: string, q: string) => ['repo', id, 'palette', q] as const,
   /** Diffs of working-copy files live under worktreeDiffs, commit diffs beside them. */
@@ -68,10 +71,10 @@ export function refreshAfter(qc: QueryClient, repoId: string, action: ActionName
   ).then(() => undefined)
 }
 
-/** Refreshes everything that depends on where refs point: refs, history, commits and searches. */
+/** Refreshes everything that depends on where refs point: refs, history, commits, comparisons and searches. */
 export function refreshAfterRefsMoved(qc: QueryClient, repoId: string): Promise<void> {
   return Promise.all(
-    [keys.refs, keys.logs, keys.commits, keys.paletteSearches].map((key) =>
+    [keys.refs, keys.logs, keys.commits, keys.comparisons, keys.paletteSearches].map((key) =>
       qc.invalidateQueries({ queryKey: key(repoId) }),
     ),
   ).then(() => undefined)
@@ -235,6 +238,18 @@ export function useCommitBranches(rev: string | undefined) {
     enabled: !!rev,
     staleTime: Infinity,
   }).data
+}
+
+/** What differs between two revisions. While another pair loads, the previous one stays as placeholder data. */
+export function useComparison(compared: Compared | undefined) {
+  const repoId = useRepoId()
+  return useQuery({
+    queryKey: keys.comparison(repoId, compared ?? { from: '', to: '' }),
+    queryFn: ({ signal }) => api.compare(repoId, compared!, signal),
+    enabled: !!compared,
+    staleTime: Infinity,
+    placeholderData: compared && keepPreviousData,
+  })
 }
 
 export interface DiffOptions {

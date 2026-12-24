@@ -72,6 +72,7 @@ func (s *server) handler() http.Handler {
 	mux.HandleFunc("GET /api/repos/{repo}/commits/{rev}", s.withRepo(s.handleCommit))
 	mux.HandleFunc("GET /api/repos/{repo}/commits/{rev}/branches", s.withRepo(s.handleCommitBranches))
 	mux.HandleFunc("GET /api/repos/{repo}/commits/{rev}/in-graph", s.withRepo(s.handleInGraph))
+	mux.HandleFunc("GET /api/repos/{repo}/compare", s.withRepo(s.handleCompare))
 	mux.HandleFunc("GET /api/repos/{repo}/diff", s.withRepo(s.handleDiff))
 	mux.HandleFunc("GET /api/repos/{repo}/submodules", s.withRepo(s.handleSubmodules))
 	mux.HandleFunc("GET /api/repos/{repo}/events", s.handleEvents)
@@ -282,10 +283,16 @@ func (s *server) handleCommitBranches(ctx context.Context, repo *git.Repo, w htt
 	return repo.Containing(ctx, r.PathValue("rev"))
 }
 
+func (s *server) handleCompare(ctx context.Context, repo *git.Repo, w http.ResponseWriter, r *http.Request) (any, error) {
+	q := r.URL.Query()
+	return repo.Compare(ctx, q.Get("from"), q.Get("to"), q.Get("mode"))
+}
+
 func (s *server) handleDiff(ctx context.Context, repo *git.Repo, w http.ResponseWriter, r *http.Request) (any, error) {
 	q := r.URL.Query()
 	req := git.DiffRequest{
 		Commit:           q.Get("commit"),
+		Base:             q.Get("base"),
 		Scope:            q.Get("scope"),
 		Path:             q.Get("path"),
 		OldPath:          q.Get("oldPath"),

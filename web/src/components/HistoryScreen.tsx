@@ -1,11 +1,14 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useCommitColors, useHeadColor } from '../lanes'
+import { pickedComparison } from '../lib/compare'
 import { plural } from '../lib/format'
-import { useInGraph, useStatus } from '../queries'
+import { useComparison, useInGraph, useStatus } from '../queries'
 import { useRepoLinks } from '../repo'
 import { useRepoId } from '../repoId'
 import { CommitDetails, WorkingCopySummary } from './CommitDetails'
+import { ComparisonDetails } from './ComparisonDetails'
+import type { Pick } from './history/CommitRows'
 import { CommitTable } from './history/CommitTable'
 import { rememberVisit } from './history/lastSearch'
 import { LaneFilter } from './history/LaneFilter'
@@ -14,6 +17,8 @@ import { useGraphView } from './history/useGraphView'
 import { rowHash, useHistoryRows, WIP } from './history/useHistoryRows'
 import { Icon } from './Icon'
 import { Sidebar } from './Sidebar'
+
+const NONE: ReadonlySet<string> = new Set()
 
 export function HistoryScreen() {
   const status = useStatus()
@@ -49,13 +54,42 @@ export function HistoryScreen() {
   const chosen = selectedParam !== null
   useEffect(() => rememberVisit(repoId, { q, selected, chosen, head }), [repoId, q, selected, chosen, head])
 
+  // A second commit picked with Ctrl or Shift is compared with the selected one.
+  const vsParam = params.get('vs') ?? undefined
+  const vs = selected && selected !== WIP && vsParam !== selected ? vsParam : undefined
+  const range = params.get('range') === '1'
+  // Which of the two is older shows once the rows are there.
+  const ready = !log.isPending && !log.isPlaceholderData
+  const compared = useMemo(
+    () => (vs && ready ? pickedComparison(selected, vs, range, rowIndex) : undefined),
+    [vs, ready, selected, range, rowIndex],
+  )
+  const comparison = useComparison(compared)
+  const inRange = comparison.data?.mode === 'range' && !comparison.isPlaceholderData ? comparison.data : undefined
+  const within = useMemo(
+    () => (compared && inRange ? new Set(inRange.aheadCommits.map((c) => c.hash)) : NONE),
+    [compared, inRange],
+  )
+
   const select = useCallback(
-    (hash: string) => {
+    (hash: string, pick: Pick) => {
       const next = new URLSearchParams(params)
-      next.set('commit', hash)
+      next.delete('vs')
+      next.delete('range')
+      if (pick === 'only' || !selected || selected === WIP) {
+        next.set('commit', hash)
+      } else {
+        // The uncommitted changes are no commit to compare.
+        if (hash === WIP) return
+        next.set('commit', selected)
+        // Picking either of the two again leaves one selected.
+        const again = hash === selected || (pick === 'compare' && hash === vs)
+        if (!again) next.set('vs', hash)
+        if (!again && pick === 'range') next.set('range', '1')
+      }
       navigate({ search: next.toString() }, { replace: true })
     },
-    [navigate, params],
+    [navigate, params, selected, vs],
   )
 
   const loading = log.isPending
@@ -76,6 +110,9 @@ export function HistoryScreen() {
                 Changes
                 {fileCount > 0 && <span className="cnt">{fileCount}</span>}
               </Link>
+              <Link className="tab" to={links.compare()}>
+                Compare
+              </Link>
             </div>
             <div className="flex-[1_1_10px]" />
             {q ? (
@@ -95,6 +132,8 @@ export function HistoryScreen() {
           <CommitTable
             history={history}
             selected={selected}
+            vs={vs}
+            within={within}
             inGraph={inGraph}
             onSelect={select}
             scrollKey={[repoId, q, JSON.stringify(view.request)].join('\n')}
@@ -115,6 +154,8 @@ export function HistoryScreen() {
 
         {selected === WIP ? (
           <WorkingCopySummary />
+        ) : compared ? (
+          <ComparisonDetails compared={compared} onClear={() => select(selected, 'only')} />
         ) : selected ? (
           <CommitDetails rev={selected} color={selectedColor} />
         ) : null}
