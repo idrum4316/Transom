@@ -10,10 +10,8 @@ import { canDiscard, isRepo, repoChange, wholeChange } from '../lib/submodule'
 import { useHeadColor } from '../lanes'
 import { useStatus } from '../queries'
 import { useRepo, useRepoLinks } from '../repo'
-import { useRepoId } from '../repoId'
 import { DiffPane, Side } from './DiffView'
 import { FileIcon, FilePath, KindChip } from './FileRow'
-import { lastVisit, returnTo } from './history/lastSearch'
 import { Icon, type IconName } from './Icon'
 import { WithContextMenu, type MenuEntry } from './Menu'
 
@@ -161,7 +159,6 @@ export function ChangesScreen() {
   const status = useStatus()
   const headColor = useHeadColor()
   const links = useRepoLinks()
-  const repoId = useRepoId()
   const actions = useActions()
   const navigate = useNavigate()
   const [params] = useSearchParams()
@@ -178,10 +175,6 @@ export function ChangesScreen() {
     all.find((e) => e.file.path === path && e.staged === wantStaged) ?? all.find((e) => e.file.path === path) ?? all[0]
   const index = current ? all.indexOf(current) : -1
   const go = (e: Entry) => navigate(links.changes(e.file.path, e.staged), { replace: true })
-
-  // Back to the history as it was left, which puts the list back where it was.
-  const ret = returnTo(lastVisit(repoId), { head: status?.head ?? '', clean: files.length === 0 })
-  const back = links.history(ret.commit, ret.q)
 
   const active = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -350,7 +343,6 @@ export function ChangesScreen() {
           after={<Side label="After" value={current.staged ? 'staged' : 'working copy'} />}
           onPrev={index > 0 ? () => go(all[index - 1]) : undefined}
           onNext={index < all.length - 1 ? () => go(all[index + 1]) : undefined}
-          back={back}
           extra={
             !wholeChange(current.file, current.staged) ? undefined : current.staged ? (
               <button className="tb" onClick={() => actions.unstage([current.file.path])}>
@@ -383,19 +375,11 @@ export function ChangesScreen() {
           }
         />
       ) : (
-        <main className="flex min-w-0 flex-1 flex-col bg-panel">
-          <div className="flex min-h-[52px] items-center gap-3 border-b border-line px-4 py-2">
-            <Link className="tb" to={back}>
-              <Icon name="arrow-left" />
-              History
-            </Link>
-          </div>
-          <div className="grid flex-1 place-items-center p-6 text-center text-muted">
-            <div>
-              <Icon name="check" size={28} className="mx-auto mb-3" style={{ color: 'var(--add)' }} />
-              <p className="m-0 text-title font-medium text-text">Working copy clean</p>
-              <p className="m-0 mt-1 text-body">Everything is committed.</p>
-            </div>
+        <main className="grid min-w-0 flex-1 place-items-center bg-panel p-6 text-center text-muted">
+          <div>
+            <Icon name="check" size={28} className="mx-auto mb-3" style={{ color: 'var(--add)' }} />
+            <p className="m-0 text-title font-medium text-text">Working copy clean</p>
+            <p className="m-0 mt-1 text-body">Everything is committed.</p>
           </div>
         </main>
       )}

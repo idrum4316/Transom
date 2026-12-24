@@ -21,7 +21,6 @@ import { plural, relativeDate, shortHash, splitPath } from '../lib/format'
 import { diffKeys, hunkTarget, keyRange, lineKey, lineNumbers, pickedIn, type LineKey } from '../lib/lineselect'
 import { SCROLL_ROOT, useNearViewport } from '../lib/nearViewport'
 import { useDiff, useDiffHighlights } from '../queries'
-import { useRepoLinks } from '../repo'
 import { setPrefs, usePrefs } from '../state/prefs'
 import { Icon } from './Icon'
 
@@ -639,7 +638,7 @@ interface PaneProps {
   live?: boolean
   /** Extra controls placed before the layout switch. */
   extra?: ReactNode
-  /** Where the History button goes; the history as it opens by default. */
+  /** Where the History button goes; without it there is no button. */
   back?: string
   /** Offers staging (or unstaging) single hunks and lines of a working-copy file. */
   staging?: PaneStaging
@@ -647,7 +646,6 @@ interface PaneProps {
 
 /** A file's diff with its toolbar: layout, whitespace and file navigation. */
 export function DiffPane({ target, subtitle, before, after, onPrev, onNext, live, extra, back, staging }: PaneProps) {
-  const links = useRepoLinks()
   const prefs = usePrefs()
   // Whole-file view is a per-file choice, so remember which file asked for it.
   const id = JSON.stringify(target)
@@ -664,10 +662,12 @@ export function DiffPane({ target, subtitle, before, after, onPrev, onNext, live
   return (
     <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-panel">
       <div className="flex min-h-[52px] flex-wrap items-center gap-3 border-b border-line px-4 py-2">
-        <Link className="tb" to={back ?? links.history()}>
-          <Icon name="arrow-left" />
-          History
-        </Link>
+        {back && (
+          <Link className="tb" to={back}>
+            <Icon name="arrow-left" />
+            History
+          </Link>
+        )}
         <div className="flex min-w-0 flex-col gap-0.5">
           <h1 className="mono m-0 truncate text-body font-medium" title={target.path}>
             <span className="text-muted">{dir}</span>

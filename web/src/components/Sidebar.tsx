@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Link, useNavigate } from 'react-router'
+import { useNavigate } from 'react-router'
 import { useActions } from '../actions'
 import type { Branch, Remote, RemoteBranch, Stash, Submodule, Tag } from '../api/types'
 import {
@@ -87,7 +87,6 @@ export function Sidebar({ selected, view }: { selected?: string; view: GraphView
   // The group holding the checked-out branch when it was last opened for it.
   const [openedFor, setOpenedFor] = useState<string>()
 
-  const changes = status?.files.length ?? 0
   const show = (hash: string) => navigate(links.history(hash))
 
   // What the eye does, and showing only this ref.
@@ -247,19 +246,6 @@ export function Sidebar({ selected, view }: { selected?: string; view: GraphView
       aria-label="Repository"
       className="hidden w-[248px] flex-none flex-col gap-5 overflow-y-auto border-r border-line bg-panel px-2 py-3.5 lg:flex"
     >
-      <div>
-        <p className="side-h">Workspace</p>
-        <Link className="sb" to={links.changes()}>
-          <Icon name="edit" className="text-muted" />
-          Working copy
-          {changes > 0 && <span className="cnt ml-auto">{changes}</span>}
-        </Link>
-        <Link className="sb bg-hover font-semibold" to={links.history()} aria-current="page">
-          <Icon name="branch" className="text-muted" />
-          History
-        </Link>
-      </div>
-
       <div>
         <p className="side-h">Local branches</p>
         {shownEntries.map((e) => ('branch' in e ? branchRow(e.branch) : groupRows(e.prefix, e.branches)))}

@@ -511,9 +511,12 @@ html[data-theme='light'] {
   .tab:hover {
     color: var(--text);
   }
-  .tab[aria-current='page'] {
+  .tab[aria-current] {
     background: var(--chip);
     color: var(--text);
+  }
+  .tab[aria-current] .cnt {
+    background: var(--bg);
   }
   .cnt {
     display: inline-grid;
