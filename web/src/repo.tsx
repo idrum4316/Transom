@@ -15,6 +15,7 @@ import { followJob, jobError } from './api/jobs'
 import type { ActionResult, Job, RepoInfo } from './api/types'
 import { CommitColors, CommitColorsContext } from './lanes'
 import { FeedLiveContext } from './feed'
+import type { Compared } from './lib/compare'
 import { refreshAfter, refreshAfterRefsMoved, useChangeFeed, useStatus } from './queries'
 import { RepoIdContext, useRepoId } from './repoId'
 import { toast } from './state/toast'
@@ -281,16 +282,29 @@ export function useRepoLinks() {
   return useMemo(() => {
     const base = repoBase(repoId)
     return {
-      history: (commit?: string, q?: string) => {
+      /** The history with a commit selected; with `other`, compared with a second one, or as a range with it. */
+      history: (commit?: string, q?: string, other?: { vs: string; range: boolean }) => {
         const params = new URLSearchParams()
         if (q) params.set('q', q)
         if (commit) params.set('commit', commit)
+        if (other) params.set('vs', other.vs)
+        if (other?.range) params.set('range', '1')
         const search = params.toString()
         return `${base}/history${search ? `?${search}` : ''}`
       },
       search: (q: string) => `${base}/history?q=${encodeURIComponent(q)}`,
       diff: (hash: string, path?: string) =>
         `${base}/commit/${hash}${path ? `?path=${encodeURIComponent(path)}` : ''}`,
+      /** The compare screen; a side left out is for the user to choose. */
+      compare: ({ from, to, mode }: Partial<Compared> = {}, path?: string) => {
+        const params = new URLSearchParams()
+        if (from) params.set('from', from)
+        if (to) params.set('to', to)
+        if (mode && mode !== 'merge-base') params.set('mode', mode)
+        if (path) params.set('path', path)
+        const search = params.toString()
+        return `${base}/compare${search ? `?${search}` : ''}`
+      },
       changes: (path?: string, staged?: boolean) =>
         `${base}/changes${path ? `?path=${encodeURIComponent(path)}${staged ? '&staged=1' : ''}` : ''}`,
     }

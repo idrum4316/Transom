@@ -3,6 +3,7 @@ import { useActions, type Actions } from './actions'
 import type { Branch, RepoState, Stash, Tag } from './api/types'
 import type { IconName } from './components/Icon'
 import type { MenuEntry } from './components/Menu'
+import { branchComparison, revName } from './lib/compare'
 import { shortHash } from './lib/format'
 import { useRefs, useStatus } from './queries'
 
@@ -32,6 +33,8 @@ export interface RepoCtx {
   /** The checked-out branch; empty while HEAD is detached or unknown. */
   branch: string
   detached: boolean
+  /** The trunk, such as main; empty until refs load. */
+  defaultBranch: string
   /** Hash of HEAD; empty before the first commit. */
   head: string
   upstream: string
@@ -65,6 +68,8 @@ export interface StashCtx extends RepoCtx {
 /** What operations on the current branch are applied to. */
 const onto = (c: RepoCtx) => c.branch || 'HEAD'
 const always = () => true
+/** The checked-out branch by its full name, or HEAD. */
+const currentRev = (c: RepoCtx) => (c.branch ? `refs/heads/${c.branch}` : 'HEAD')
 
 /** Types a group of commands while keeping their names known to the compiler. */
 const define =
@@ -136,6 +141,13 @@ export const repoCommands = define<RepoCtx>()({
     icon: 'plus',
     enabled: always,
     run: (c) => c.actions.createBranch(),
+  },
+  compare: {
+    id: 'repo.compare',
+    label: () => 'Compare branches or commits',
+    icon: 'compare',
+    enabled: (c) => c.head !== '',
+    run: (c) => c.actions.compare(),
   },
   stageAll: {
     id: 'repo.stage-all',
@@ -222,6 +234,14 @@ export const commitCommands = define<CommitCtx>()({
     enabled: (c) => !c.isHead && c.branch !== '',
     run: (c) => c.actions.reset(c.hash, c.subject),
   },
+  compare: {
+    id: 'commit.compare',
+    label: (c) => `Compare with ${onto(c)}`,
+    title: (c) => `Compare ${shortHash(c.hash)} with ${onto(c)}`,
+    icon: 'compare',
+    enabled: (c) => !c.isHead,
+    run: (c) => c.actions.compare({ from: c.hash, to: currentRev(c), mode: 'direct' }),
+  },
   copyHash: {
     id: 'commit.copy-hash',
     label: () => 'Copy commit hash',
@@ -233,6 +253,13 @@ export const commitCommands = define<CommitCtx>()({
 })
 
 const isCurrent = (c: BranchCtx) => c.local?.current === true
+const branchRef = (c: BranchCtx) => `refs/${c.local ? 'heads' : 'remotes'}/${c.name}`
+const comparison = (c: BranchCtx) => branchComparison(branchRef(c), c)
+/** The branch that a branch is compared with. */
+const comparedWith = (c: BranchCtx) => {
+  const pair = comparison(c)
+  return pair ? revName(pair.from === branchRef(c) ? pair.to : pair.from) : 'another branch'
+}
 
 export const branchCommands = define<BranchCtx>()({
   checkout: {
@@ -258,6 +285,14 @@ export const branchCommands = define<BranchCtx>()({
     icon: 'branch',
     enabled: (c) => !isCurrent(c) && c.branch !== '',
     run: (c) => void c.actions.rebase(c.name),
+  },
+  compare: {
+    id: 'branch.compare',
+    label: (c) => `Compare with ${comparedWith(c)}`,
+    title: (c) => `Compare ${c.name} with ${comparedWith(c)}`,
+    icon: 'compare',
+    enabled: (c) => comparison(c) !== undefined,
+    run: (c) => c.actions.compare(comparison(c)),
   },
   createBranch: {
     id: 'branch.create-branch',
@@ -303,6 +338,14 @@ export const tagCommands = define<TagCtx>()({
     icon: 'plus',
     enabled: always,
     run: (c) => c.actions.createBranch(c.tag.name, c.tag.name),
+  },
+  compare: {
+    id: 'tag.compare',
+    label: (c) => `Compare with ${onto(c)}`,
+    title: (c) => `Compare tag ${c.tag.name} with ${onto(c)}`,
+    icon: 'compare',
+    enabled: always,
+    run: (c) => c.actions.compare({ from: `refs/tags/${c.tag.name}`, to: currentRev(c) }),
   },
   copyName: {
     id: 'tag.copy-name',
@@ -354,18 +397,21 @@ export const stashCommands = define<StashCtx>()({
 export function useRepoCtx(): RepoCtx {
   const actions = useActions()
   const status = useStatus()
-  const latestStash = useRefs()?.stashes[0]
+  const refs = useRefs()
+  const latestStash = refs?.stashes[0]
+  const defaultBranch = refs?.defaultBranch ?? ''
   return useMemo(
     () => ({
       actions,
       branch: status?.branch ?? '',
       detached: status?.detached ?? false,
+      defaultBranch,
       head: status?.head ?? '',
       upstream: status?.upstream ?? '',
       state: status?.state ?? '',
       latestStash,
     }),
-    [actions, status?.branch, status?.detached, status?.head, status?.upstream, status?.state, latestStash],
+    [actions, status?.branch, status?.detached, status?.head, status?.upstream, status?.state, defaultBranch, latestStash],
   )
 }
 

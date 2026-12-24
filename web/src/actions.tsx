@@ -1,10 +1,12 @@
 import { useMemo, type ReactNode } from 'react'
+import { useNavigate } from 'react-router'
 import type { ActionBodies } from './api/actions'
 import type { Branch, FileDiff, FileStatus, Stash } from './api/types'
+import type { Compared } from './lib/compare'
 import { plural, shortHash } from './lib/format'
 import { canDiscard } from './lib/submodule'
 import { useStatus } from './queries'
-import { useRepo } from './repo'
+import { useRepo, useRepoLinks } from './repo'
 import { toast } from './state/toast'
 
 const Code = ({ children }: { children: string }) => <span className="mono text-text">{children}</span>
@@ -18,6 +20,8 @@ const Code = ({ children }: { children: string }) => <span className="mono text-
 export function useActions() {
   const { run, openDialog } = useRepo()
   const status = useStatus()
+  const links = useRepoLinks()
+  const navigate = useNavigate()
 
   return useMemo(() => {
     const branch = status?.branch ?? ''
@@ -300,6 +304,9 @@ export function useActions() {
           fail: `Could not ${action} the ${state}`,
         }),
 
+      /** Opens the compare screen, for the user to choose the two sides unless given. */
+      compare: (compared?: Compared) => navigate(links.compare(compared)),
+
       copy: async (text: string, what: string) => {
         try {
           await navigator.clipboard.writeText(text)
@@ -311,7 +318,7 @@ export function useActions() {
         }
       },
     }
-  }, [run, openDialog, status?.branch])
+  }, [run, openDialog, status?.branch, links, navigate])
 }
 
 export type Actions = ReturnType<typeof useActions>

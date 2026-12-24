@@ -101,6 +101,12 @@ In both modes, writes are accepted only from transom's own pages.
   that do not fit share its last column, drawn in grey.
 - **Commit details** — message, author, parents, changed files with line
   counts. Cherry-pick, revert, branch, tag, check out or reset from a commit.
+- **Compare** — any two branches, tags or commits: the commits only one of them
+  has and the files that differ, either since they diverged (as a pull request
+  shows it) or directly. Pick the two on the Compare screen, or right-click a
+  branch, tag or commit. In the history, Ctrl-click (⌘-click) a second commit
+  to compare it with the selected one, or Shift-click (or Shift with the arrow
+  keys) to see what a range of commits changed together.
 - **Diffs** — side by side or unified, with syntax highlighting, whitespace
   changes hidden on request and the rest of the file one click away.
 - **Working copy** — stage, unstage and discard files, review each change,
@@ -140,11 +146,13 @@ scripts/demo-repo.sh    builds the sample repository
 ```
 
 The API is small and lives under `/api`: `status`, `refs`, `log`,
-`commits/{rev}`, `diff`, `submodules`, and one `POST /api/repos/{repo}/{action}`
+`commits/{rev}`, `compare`, `diff`, `submodules`, and one `POST /api/repos/{repo}/{action}`
 per operation. `internal/server/server.go` lists them all. `log` follows the
 refs its `scope` (`all`, `local`, `current`, or `auto` to pick by size), `hide`
 and `show` parameters name, and `commits/{rev}/in-graph` takes the same ones to
-say whether a commit is in that history. Fetch, pull and push
+say whether a commit is in that history. `compare` takes `from`, `to` and a
+`mode` (`merge-base`, `direct` or `range`); the `base` it answers with, given
+to `diff` along with `commit`, gets each file's diff. Fetch, pull and push
 answer `202 Accepted` with a job straight away instead of waiting for git;
 `GET …/jobs/{id}` reports its progress and result, and `DELETE …/jobs/{id}`
 cancels it (see `internal/server/jobs.go`).

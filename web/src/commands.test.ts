@@ -15,6 +15,7 @@ const repo = (over: Partial<RepoCtx> = {}): RepoCtx => ({
   actions: {} as Actions,
   branch: 'main',
   detached: false,
+  defaultBranch: 'main',
   head: 'h'.repeat(40),
   upstream: 'origin/main',
   state: '',
@@ -70,6 +71,18 @@ describe('command registry', () => {
     expect(branchCommands.checkout.enabled(remote)).toBe(true)
     expect(branchCommands.delete.enabled(remote)).toBe(false)
     expect(branchCommands.rebase.enabled({ ...remote, branch: '' })).toBe(false)
+  })
+
+  it('compares a branch from the default branch, naming the other one', () => {
+    const compare = vi.fn()
+    const actions = { compare } as unknown as Actions
+    const main = { ...repo({ actions }), name: 'main', local: { name: 'main', current: true } as never }
+    expect(branchCommands.compare.enabled(main)).toBe(false)
+
+    const fix = { ...repo({ actions, branch: 'fix' }), name: 'main', local: { name: 'main' } as never }
+    expect(branchCommands.compare.label(fix)).toBe('Compare with fix')
+    branchCommands.compare.run(fix)
+    expect(compare).toHaveBeenCalledWith({ from: 'refs/heads/main', to: 'refs/heads/fix' })
   })
 
   it('only offers continue, abort and pop when there is something to act on', () => {

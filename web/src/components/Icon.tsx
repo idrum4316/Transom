@@ -58,6 +58,8 @@ const paths = {
     </>
   ),
   'arrow-left': <path d="M20 12H4M10 6l-6 6 6 6" />,
+  swap: <path d="M4 8h15M15 4l4 4-4 4M20 16H5M9 12l-4 4 4 4" />,
+  compare: <path d="M12 3v18M9 6H4v12h5M15 6h5v12h-5" />,
   lines: <path d="M4 7h16M4 12h10M4 17h16" />,
   commit: (
     <>

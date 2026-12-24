@@ -13,6 +13,9 @@ export type RefType = 'head' | 'remote' | 'tag'
 /** Which branches the history graph follows. */
 export type GraphScope = 'all' | 'local' | 'current'
 
+/** What a comparison takes its file changes against: where the two diverged, the one itself, or its parent. */
+export type CompareMode = 'merge-base' | 'direct' | 'range'
+
 /** Context, added or deleted. */
 export type DiffLineKind = 'ctx' | 'add' | 'del'
 
@@ -221,7 +224,7 @@ export interface Commit {
   head?: boolean
 }
 
-/** FileChange is one file touched by a commit. */
+/** FileChange is one file touched by a commit or a comparison. */
 export interface FileChange {
   path: string
   oldPath?: string
@@ -254,6 +257,44 @@ export interface CommitDetail extends Commit {
 export interface InGraph {
   /** InGraph is set when the commit is in the history those refs reach. */
   inGraph: boolean
+}
+
+/**
+ * Comparison is what differs between two revisions: From, the older or
+ * receiving side, and To. Files is the difference between the trees of Base
+ * and To.
+ */
+export interface Comparison {
+  /** From and To are the commits the two revisions resolved to. */
+  from: string
+  to: string
+  /**
+   * Mode is how they were compared. It is direct when what was asked for
+   * is not possible: from a merge base there is none of, or a range that
+   * does not lead from From to To.
+   */
+  mode: CompareMode
+  /**
+   * Base is the old side of the file changes: a commit, or the empty tree
+   * when a range starts at a root commit.
+   */
+  base: string
+  /**
+   * Ahead counts the commits in To's history that are not in From's. In a
+   * range, From's own commit counts too.
+   */
+  ahead: number
+  /** Behind counts the commits in From's history that are not in To's. */
+  behind: number
+  /**
+   * AheadCommits and BehindCommits list those commits, newest first, up
+   * to a few hundred of each.
+   */
+  aheadCommits: Commit[]
+  behindCommits: Commit[]
+  files: FileChange[]
+  additions: number
+  deletions: number
 }
 
 /** DiffLine is one line of a hunk. Kind is "ctx", "add" or "del". */

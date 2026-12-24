@@ -294,12 +294,32 @@ func TestAPI(t *testing.T) {
 		t.Errorf("log = %+v", log)
 	}
 
+	var cmp struct {
+		Base, To, Mode string
+		Ahead          int
+		Files          []struct{ Path string }
+	}
+	get(base+"/compare?from=main~1&to=refs/heads/main&mode=direct", &cmp)
+	if cmp.Mode != "direct" || cmp.Ahead != 1 || len(cmp.Files) != 1 || cmp.Files[0].Path != "a.txt" {
+		t.Errorf("compare = %+v", cmp)
+	}
+	// Reversed, so that only honouring base can give a deletion.
+	get(base+"/diff?path=a.txt&base="+cmp.To+"&commit="+cmp.Base, &diff)
+	if diff.Additions != 0 || len(diff.Hunks) != 1 {
+		t.Errorf("diff against a base = %+v", diff)
+	}
+
 	// Errors: bad input is 400, git's refusal 422, unknown things 404.
 	checks := []struct {
 		method, path, body string
 		want               int
 	}{
 		{"GET", base + "/diff?scope=unstaged&path=../../etc/passwd", "", http.StatusBadRequest},
+		{"GET", base + "/compare?from=main", "", http.StatusBadRequest},
+		{"GET", base + "/compare?from=main&to=no-such-branch", "", http.StatusBadRequest},
+		{"GET", base + "/compare?from=main&to=--all", "", http.StatusBadRequest},
+		{"GET", base + "/compare?from=main&to=main&mode=sideways", "", http.StatusBadRequest},
+		{"GET", base + "/diff?commit=main&base=--output=x&path=a.txt", "", http.StatusBadRequest},
 		{"POST", base + "/commit", `{"message":""}`, http.StatusBadRequest},
 		{"POST", base + "/commit", `{not json`, http.StatusBadRequest},
 		{"POST", base + "/frobnicate", `{}`, http.StatusBadRequest},

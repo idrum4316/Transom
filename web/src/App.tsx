@@ -3,6 +3,7 @@ import { Link, Navigate, Outlet, Route, Routes, useParams } from 'react-router'
 import { ChangesScreen } from './components/ChangesScreen'
 import { CommandPalette } from './components/CommandPalette'
 import { Dialogs } from './components/Dialogs'
+import { CompareScreen } from './components/CompareScreen'
 import { DiffScreen } from './components/DiffScreen'
 import { Header } from './components/Header'
 import { HistoryScreen } from './components/HistoryScreen'
@@ -150,6 +151,7 @@ export function App() {
           <Route index element={<Navigate to="history" replace />} />
           <Route path="history" element={<HistoryScreen />} />
           <Route path="commit/:hash" element={<DiffScreen />} />
+          <Route path="compare" element={<CompareScreen />} />
           <Route path="changes" element={<ChangesScreen />} />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />

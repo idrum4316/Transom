@@ -1,11 +1,13 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, useMemo } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useCommitColors, useHeadColor } from '../lanes'
+import { loadedRange, pickCommit, pickedComparison, type PickKind, type Selection } from '../lib/compare'
 import { plural } from '../lib/format'
-import { useInGraph, useStatus } from '../queries'
+import { useComparison, useInGraph, useStatus } from '../queries'
 import { useRepoLinks } from '../repo'
 import { useRepoId } from '../repoId'
 import { CommitDetails, WorkingCopySummary } from './CommitDetails'
+import { ComparisonDetails } from './ComparisonDetails'
 import { CommitTable } from './history/CommitTable'
 import { rememberVisit } from './history/lastSearch'
 import { LaneFilter } from './history/LaneFilter'
@@ -14,6 +16,8 @@ import { useGraphView } from './history/useGraphView'
 import { rowHash, useHistoryRows, WIP } from './history/useHistoryRows'
 import { Icon } from './Icon'
 import { Sidebar } from './Sidebar'
+
+const NONE: ReadonlySet<string> = new Set()
 
 export function HistoryScreen() {
   const status = useStatus()
@@ -49,14 +53,52 @@ export function HistoryScreen() {
   const chosen = selectedParam !== null
   useEffect(() => rememberVisit(repoId, { q, selected, chosen, head }), [repoId, q, selected, chosen, head])
 
-  const select = useCallback(
-    (hash: string) => {
+  // A second commit picked with Ctrl or Shift is compared with the selected one.
+  const vsParam = params.get('vs') ?? undefined
+  const vs = selected && selected !== WIP && vsParam !== selected ? vsParam : undefined
+  const range = params.get('range') === '1'
+  // Which of the two is older shows once the rows are there.
+  const ready = !log.isPending && !log.isPlaceholderData
+  const compared = useMemo(
+    () => (vs && ready ? pickedComparison(selected, vs, range, rowIndex) : undefined),
+    [vs, ready, selected, range, rowIndex],
+  )
+  const comparison = useComparison(compared)
+  const inRange = comparison.data?.mode === 'range' && !comparison.isPlaceholderData ? comparison.data : undefined
+  const within = useMemo(() => {
+    if (!compared || !inRange) return NONE
+    const listed = new Set(inRange.aheadCommits.map((c) => c.hash))
+    // Search results are not a history to follow, so there the list has to do.
+    if (listed.size === inRange.ahead || !layout) return listed
+    const loaded = loadedRange(
+      rows.flatMap((r) => (r.kind === 'commit' ? [r.commit] : [])),
+      inRange,
+    )
+    return new Set([...listed, ...loaded])
+  }, [compared, inRange, rows, layout])
+
+  const setSelection = useCallback(
+    ({ commit, vs, range }: Selection) => {
       const next = new URLSearchParams(params)
-      next.set('commit', hash)
+      next.delete('vs')
+      next.delete('range')
+      next.set('commit', commit)
+      if (vs) next.set('vs', vs)
+      if (vs && range) next.set('range', '1')
       navigate({ search: next.toString() }, { replace: true })
     },
     [navigate, params],
   )
+  const select = useCallback(
+    (hash: string, pick: PickKind) => {
+      // The uncommitted changes are no commit to compare.
+      const commit = selected === WIP ? '' : selected
+      if (hash === WIP && pick !== 'only' && commit) return
+      setSelection(pickCommit({ commit, vs }, hash, pick))
+    },
+    [setSelection, selected, vs],
+  )
+  const compare = useCallback((commit: string, vs: string) => setSelection({ commit, vs }), [setSelection])
 
   const loading = log.isPending
   const empty = !loading && rows.length === 0
@@ -75,6 +117,9 @@ export function HistoryScreen() {
               <Link className="tab" to={links.changes()}>
                 Changes
                 {fileCount > 0 && <span className="cnt">{fileCount}</span>}
+              </Link>
+              <Link className="tab" to={links.compare()}>
+                Compare
               </Link>
             </div>
             <div className="flex-[1_1_10px]" />
@@ -95,8 +140,11 @@ export function HistoryScreen() {
           <CommitTable
             history={history}
             selected={selected}
+            vs={vs}
+            within={within}
             inGraph={inGraph}
             onSelect={select}
+            onCompare={compare}
             scrollKey={[repoId, q, JSON.stringify(view.request)].join('\n')}
             fileCount={fileCount}
           >
@@ -115,6 +163,8 @@ export function HistoryScreen() {
 
         {selected === WIP ? (
           <WorkingCopySummary />
+        ) : compared ? (
+          <ComparisonDetails compared={compared} onClear={() => select(selected, 'only')} />
         ) : selected ? (
           <CommitDetails rev={selected} color={selectedColor} />
         ) : null}

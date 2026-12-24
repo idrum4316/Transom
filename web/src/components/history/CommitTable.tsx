@@ -4,7 +4,8 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import type { Commit } from '../../api/types'
 import { commitCommands as cc, menuEntries, useRepoCtx } from '../../commands'
 import { useColorOf, useHeadColor } from '../../lanes'
-import { plural } from '../../lib/format'
+import { keepsComparison, type PickKind } from '../../lib/compare'
+import { plural, shortHash } from '../../lib/format'
 import { COL_WIDTH, foldLayout, graphWidth, ROW_HEIGHT } from '../../lib/graph'
 import { useRefs } from '../../queries'
 import { CommitGraph } from '../CommitGraph'
@@ -22,12 +23,18 @@ const MAX_GRAPH_COLUMNS = Math.floor(MAX_GRAPH_WIDTH / COL_WIDTH) - 1
 interface Props {
   history: HistoryRows
   selected: string
+  /** The commit the selected one is compared with, if any. */
+  vs?: string
+  /** The commits in the range between the two, when one is selected. */
+  within: ReadonlySet<string>
   /**
    * Whether the selected commit, when it is not loaded, is in the history
    * further down; undefined while that is being asked.
    */
   inGraph: boolean | undefined
-  onSelect: (hash: string) => void
+  onSelect: (hash: string, pick: PickKind) => void
+  /** Selects two commits to compare, whatever is selected now. */
+  onCompare: (hash: string, vs: string) => void
   /** Identifies the list whose scroll position is remembered across visits. */
   scrollKey: string
   /** Files in the uncommitted-changes row. */
@@ -39,10 +46,11 @@ interface Props {
 /**
  * The virtualised commit table with the graph drawn over it. It pages in
  * older commits as they come into view, keeps the selected commit in view,
- * moves the selection with the arrow keys and offers a context menu per
- * commit.
+ * moves the selection with the arrow keys (with Shift, extends it) and
+ * offers a context menu per commit.
  */
-export function CommitTable({ history, selected, inGraph, onSelect, scrollKey, fileCount, children }: Props) {
+export function CommitTable(props: Props) {
+  const { history, selected, vs, within, inGraph, onSelect, onCompare, scrollKey, fileCount, children } = props
   const { rows, rowIndex, layout, kinds, log } = history
   const refs = useRefs()
   const colorOf = useColorOf()
@@ -78,15 +86,21 @@ export function CommitTable({ history, selected, inGraph, onSelect, scrollKey, f
     const step = e.key === 'ArrowDown' || e.key === 'j' ? 1 : e.key === 'ArrowUp' || e.key === 'k' ? -1 : 0
     if (step === 0 || e.metaKey || e.ctrlKey || e.altKey || rows.length === 0) return
     e.preventDefault()
-    const at = selectedRow ?? (step > 0 ? -1 : rows.length)
-    onSelect(rowHash(rows[Math.min(rows.length - 1, Math.max(0, at + step))]))
+    // The end last moved is the one that moves on.
+    const at = (vs === undefined ? undefined : rowIndex.get(vs)) ?? selectedRow ?? (step > 0 ? -1 : rows.length)
+    const next = Math.min(rows.length - 1, Math.max(0, at + step))
+    onSelect(rowHash(rows[next]), e.shiftKey ? 'range' : 'only')
+    // Only the selected commit is brought into view by itself.
+    if (e.shiftKey) virtualizer.scrollToIndex(next, { align: 'auto' })
   }
 
   // One context menu serves every row; it is filled in for the row under
   // the pointer when it opens.
   const [menuCommit, setMenuCommit] = useState<Commit | null>(null)
-  const commitMenu = (c: Commit): MenuEntry[] =>
-    menuEntries({ ...repo, hash: c.hash, subject: c.subject, isHead: c.head === true }, [
+  // The commit selected when the menu opened on another, to compare it with.
+  const [menuOther, setMenuOther] = useState<string>()
+  const commitMenu = (c: Commit): MenuEntry[] => [
+    ...menuEntries({ ...repo, hash: c.hash, subject: c.subject, isHead: c.head === true }, [
       cc.checkout,
       cc.createBranch,
       cc.createTag,
@@ -95,8 +109,17 @@ export function CommitTable({ history, selected, inGraph, onSelect, scrollKey, f
       cc.revert,
       cc.reset,
       'separator',
-      cc.copyHash,
-    ])
+      cc.compare,
+    ]),
+    // The entry above compares with HEAD already.
+    menuOther !== undefined &&
+      menuOther !== repo.head && {
+        label: `Compare with selected ${shortHash(menuOther)}`,
+        icon: 'compare',
+        onSelect: () => onCompare(c.hash, menuOther),
+      },
+    ...menuEntries({ ...repo, hash: c.hash, subject: c.subject, isHead: c.head === true }, [cc.copyHash]),
+  ]
 
   const graph = useMemo(() => layout && foldLayout(layout, MAX_GRAPH_COLUMNS), [layout])
   const gw = graph ? Math.max(100, graphWidth(graph.columns)) : 36
@@ -114,13 +137,22 @@ export function CommitTable({ history, selected, inGraph, onSelect, scrollKey, f
           aria-label="Commit history"
           onKeyDown={onKeyDown}
           onScroll={scrollMemory.onScroll}
+          onMouseDown={(e) => {
+            // Shift-click extends the selection of commits, not of text.
+            if (!e.shiftKey || !(e.target as HTMLElement).closest('tr.row')) return
+            e.preventDefault()
+            scroller.current?.focus({ preventScroll: true })
+          }}
           onContextMenu={(e) => {
             const hash = (e.target as HTMLElement).closest('tr')?.dataset.hash
             const index = hash ? rowIndex.get(hash) : undefined
             const row = index !== undefined ? rows[index] : undefined
             if (row?.kind === 'commit') {
+              const { hash } = row.commit
               setMenuCommit(row.commit)
-              onSelect(row.commit.hash)
+              setMenuOther(selected && selected !== WIP && selected !== hash ? selected : undefined)
+              // A comparison stays as it is under a menu opened on it.
+              if (!keepsComparison({ commit: selected, vs }, within, hash)) onSelect(hash, 'only')
             } else {
               // Nothing to offer here; leave the browser's menu alone too.
               e.preventDefault()
@@ -173,7 +205,7 @@ export function CommitTable({ history, selected, inGraph, onSelect, scrollKey, f
                         files={fileCount}
                         selected={selected === WIP}
                         color={colorAt(item.index)}
-                        onSelect={() => onSelect(WIP)}
+                        onSelect={() => onSelect(WIP, 'only')}
                       />
                     )
                   }
@@ -181,7 +213,8 @@ export function CommitTable({ history, selected, inGraph, onSelect, scrollKey, f
                     <CommitRow
                       key={row.commit.hash}
                       commit={row.commit}
-                      selected={selected === row.commit.hash}
+                      selected={selected === row.commit.hash || vs === row.commit.hash}
+                      within={within.has(row.commit.hash)}
                       color={colorAt(item.index)}
                       colorOf={colorOf}
                       headColor={headColor}

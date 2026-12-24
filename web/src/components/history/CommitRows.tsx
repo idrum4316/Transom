@@ -1,28 +1,34 @@
-import { memo } from 'react'
+import { memo, type MouseEvent } from 'react'
 import type { Commit } from '../../api/types'
 import { tint, type ColorOf } from '../../lib/colors'
+import type { PickKind } from '../../lib/compare'
 import { initials, plural, relativeDate, shortHash } from '../../lib/format'
 import { RefChips } from '../RefChips'
 import { WIP } from './useHistoryRows'
 
+/** As in any list: Ctrl or ⌘ adds a second one, Shift extends to it. */
+const pickOf = (e: MouseEvent): PickKind => (e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'compare' : 'only')
+
 interface CommitRowProps {
   commit: Commit
   selected: boolean
+  /** Within the range selected. */
+  within: boolean
   color: string
   colorOf: ColorOf
   headColor: string
   remotes: string[]
   flat: boolean
-  onSelect: (hash: string) => void
+  onSelect: (hash: string, pick: PickKind) => void
 }
 
 export const CommitRow = memo(function CommitRow(p: CommitRowProps) {
   const { commit: c, selected } = p
   const merge = c.parents.length > 1
-  const bg = selected ? { background: tint(p.color, 13) } : undefined
+  const bg = selected || p.within ? { background: tint(p.color, selected ? 13 : 7) } : undefined
   const dim = selected ? undefined : 'text-muted'
   return (
-    <tr className="row" data-hash={c.hash} aria-selected={selected} onClick={() => p.onSelect(c.hash)}>
+    <tr className="row" data-hash={c.hash} aria-selected={selected || p.within} onClick={(e) => p.onSelect(c.hash, pickOf(e))}>
       <td style={{ padding: 0, ...bg }}>
         {p.flat && <span className="dot mx-auto block" style={{ background: 'var(--chip)' }} />}
       </td>

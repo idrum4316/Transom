@@ -6,7 +6,7 @@ import (
 	"strings"
 )
 
-// FileChange is one file touched by a commit.
+// FileChange is one file touched by a commit or a comparison.
 type FileChange struct {
 	Path      string `json:"path"`
 	OldPath   string `json:"oldPath,omitempty"`
@@ -59,16 +59,26 @@ func (r *Repo) Commit(ctx context.Context, rev string) (*CommitDetail, error) {
 	if len(d.Parents) > 0 {
 		base = d.Parents[0]
 	}
-	raw, err := r.read(ctx, "diff", "--raw", "--numstat", "-z", "-M", "--no-ext-diff", base, d.Hash)
+	d.Files, d.Additions, d.Deletions, err = r.changedFiles(ctx, base, d.Hash)
 	if err != nil {
 		return nil, err
 	}
-	d.Files = parseRawNumstat(raw)
-	for _, fc := range d.Files {
-		d.Additions += fc.Additions
-		d.Deletions += fc.Deletions
-	}
 	return d, nil
+}
+
+// changedFiles lists the files that differ between two commits or trees,
+// with their line counts added up.
+func (r *Repo) changedFiles(ctx context.Context, base, to string) (files []FileChange, additions, deletions int, err error) {
+	raw, err := r.read(ctx, "diff", "--raw", "--numstat", "-z", "-M", "--no-ext-diff", base, to)
+	if err != nil {
+		return nil, 0, 0, err
+	}
+	files = parseRawNumstat(raw)
+	for _, fc := range files {
+		additions += fc.Additions
+		deletions += fc.Deletions
+	}
+	return files, additions, deletions, nil
 }
 
 // Containing lists up to a dozen local branches that contain rev, falling
