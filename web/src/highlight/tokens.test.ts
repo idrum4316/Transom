@@ -65,6 +65,14 @@ describe('tokenize', () => {
     expect(line).toContain('tag:div')
     expect(line).toContain('attr:id')
   })
+
+  // Relies on no other test in this file loading bash.
+  it('highlights the shell commands in a Dockerfile', async () => {
+    expect(await highlighted('dockerfile', 'FROM alpine\nRUN echo "hi"')).toEqual([
+      ['keyword:FROM'],
+      ['keyword:RUN', 'type:echo', 'string:"hi"'],
+    ])
+  })
 })
 
 describe('languageOf', () => {

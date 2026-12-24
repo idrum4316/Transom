@@ -56,12 +56,16 @@ const grammars: Record<Language, () => Promise<{ default: LanguageFn }>> = {
   yaml: () => import('highlight.js/lib/languages/yaml'),
 }
 
-/** Grammars that others hand part of a file to: JSX to xml, <style> to css. */
+/** Grammars that others hand part of a file to: JSX to xml, <style> to css, RUN to bash. */
 const embeds: Partial<Record<Language, Language[]>> = {
   javascript: ['xml', 'css', 'graphql'],
   typescript: ['xml', 'css', 'graphql'],
   xml: ['javascript', 'css'],
   markdown: ['xml'],
+  dockerfile: ['bash'],
+  yaml: ['ruby'],
+  dart: ['markdown'],
+  nix: ['markdown'],
 }
 
 /** Loads a grammar and those it embeds, unless they already are. */
