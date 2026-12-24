@@ -1,6 +1,16 @@
 import { describe, expect, it } from 'vitest'
 import type { Refs } from '../api/types'
-import { branchComparison, explain, pickedComparison, revFor, revName } from './compare'
+import {
+  baseName,
+  branchComparison,
+  explain,
+  keepsComparison,
+  loadedRange,
+  pickCommit,
+  pickedComparison,
+  revFor,
+  revName,
+} from './compare'
 
 const hash = 'abcdef0123'.repeat(4)
 
@@ -69,6 +79,64 @@ describe('pickedComparison', () => {
 
   it('takes a commit that is not loaded to be older', () => {
     expect(pickedComparison('gone', 'old', true, rows)).toEqual({ from: 'gone', to: 'old', mode: 'range' })
+  })
+})
+
+describe('pickCommit', () => {
+  it('selects one commit, a second to compare, or a range', () => {
+    expect(pickCommit({ commit: 'a', vs: 'b' }, 'c', 'only')).toEqual({ commit: 'c' })
+    expect(pickCommit({ commit: '' }, 'c', 'range')).toEqual({ commit: 'c' })
+    expect(pickCommit({ commit: 'a' }, 'b', 'compare')).toEqual({ commit: 'a', vs: 'b', range: false })
+    expect(pickCommit({ commit: 'a', vs: 'b' }, 'c', 'range')).toEqual({ commit: 'a', vs: 'c', range: true })
+  })
+
+  it('leaves one selected when either is picked again', () => {
+    expect(pickCommit({ commit: 'a', vs: 'b' }, 'b', 'compare')).toEqual({ commit: 'a' })
+    expect(pickCommit({ commit: 'a', vs: 'b' }, 'a', 'compare')).toEqual({ commit: 'a' })
+    // Shift-click on the second makes a range of the two.
+    expect(pickCommit({ commit: 'a', vs: 'b' }, 'b', 'range')).toEqual({ commit: 'a', vs: 'b', range: true })
+  })
+})
+
+describe('keepsComparison', () => {
+  it('holds for either commit compared and those between, and only while comparing', () => {
+    const none = new Set<string>()
+    expect(keepsComparison({ commit: 'a', vs: 'b' }, none, 'a')).toBe(true)
+    expect(keepsComparison({ commit: 'a', vs: 'b' }, none, 'b')).toBe(true)
+    expect(keepsComparison({ commit: 'a', vs: 'b' }, new Set(['c']), 'c')).toBe(true)
+    expect(keepsComparison({ commit: 'a', vs: 'b' }, none, 'c')).toBe(false)
+    expect(keepsComparison({ commit: 'a' }, none, 'a')).toBe(false)
+  })
+})
+
+describe('loadedRange', () => {
+  // tip merges side into c; side and b both come from a.
+  const commits = [
+    { hash: 'other', parents: ['a'] },
+    { hash: 'tip', parents: ['c', 'side'] },
+    { hash: 'c', parents: ['b'] },
+    { hash: 'side', parents: ['a'] },
+    { hash: 'b', parents: ['a'] },
+    { hash: 'a', parents: ['root'] },
+    { hash: 'root', parents: [] },
+  ]
+
+  it('takes in what leads to the tip but not to the base', () => {
+    expect([...loadedRange(commits, { base: 'b', to: 'tip' })]).toEqual(['tip', 'c', 'side'])
+    expect([...loadedRange(commits, { base: 'empty tree', to: 'c' })]).toEqual(['c', 'b', 'a', 'root'])
+  })
+
+  it('makes do with the commits loaded so far', () => {
+    expect([...loadedRange(commits.slice(0, 3), { base: 'a', to: 'tip' })]).toEqual(['tip', 'c'])
+  })
+})
+
+describe('baseName', () => {
+  it('names the old side of the file changes', () => {
+    expect(baseName({ mode: 'range', base: hash, from: 'f' }, 'x')).toBe('parent of x')
+    expect(baseName({ mode: 'range', base: '4b825dc642cb6eb9a060e54bf8d69288fbee4904', from: 'f' }, 'x')).toBe('nothing')
+    expect(baseName({ mode: 'direct', base: 'f', from: 'f' }, 'x')).toBe('x')
+    expect(baseName({ mode: 'merge-base', base: hash, from: 'f' }, 'x')).toBe('abcdef0, where they diverged')
   })
 })
 

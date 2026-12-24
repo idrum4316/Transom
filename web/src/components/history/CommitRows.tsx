@@ -1,18 +1,13 @@
 import { memo, type MouseEvent } from 'react'
 import type { Commit } from '../../api/types'
 import { tint, type ColorOf } from '../../lib/colors'
+import type { PickKind } from '../../lib/compare'
 import { initials, plural, relativeDate, shortHash } from '../../lib/format'
 import { RefChips } from '../RefChips'
 import { WIP } from './useHistoryRows'
 
-/**
- * What picking a commit does: selects it alone, compares it with the one
- * selected, or takes in the range between them.
- */
-export type Pick = 'only' | 'compare' | 'range'
-
 /** As in any list: Ctrl or ⌘ adds a second one, Shift extends to it. */
-const pickOf = (e: MouseEvent): Pick => (e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'compare' : 'only')
+const pickOf = (e: MouseEvent): PickKind => (e.shiftKey ? 'range' : e.ctrlKey || e.metaKey ? 'compare' : 'only')
 
 interface CommitRowProps {
   commit: Commit
@@ -24,7 +19,7 @@ interface CommitRowProps {
   headColor: string
   remotes: string[]
   flat: boolean
-  onSelect: (hash: string, pick: Pick) => void
+  onSelect: (hash: string, pick: PickKind) => void
 }
 
 export const CommitRow = memo(function CommitRow(p: CommitRowProps) {

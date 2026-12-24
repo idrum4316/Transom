@@ -1,14 +1,13 @@
 import { useCallback, useEffect, useMemo } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import { useCommitColors, useHeadColor } from '../lanes'
-import { pickedComparison } from '../lib/compare'
+import { loadedRange, pickCommit, pickedComparison, type PickKind, type Selection } from '../lib/compare'
 import { plural } from '../lib/format'
 import { useComparison, useInGraph, useStatus } from '../queries'
 import { useRepoLinks } from '../repo'
 import { useRepoId } from '../repoId'
 import { CommitDetails, WorkingCopySummary } from './CommitDetails'
 import { ComparisonDetails } from './ComparisonDetails'
-import type { Pick } from './history/CommitRows'
 import { CommitTable } from './history/CommitTable'
 import { rememberVisit } from './history/lastSearch'
 import { LaneFilter } from './history/LaneFilter'
@@ -66,31 +65,40 @@ export function HistoryScreen() {
   )
   const comparison = useComparison(compared)
   const inRange = comparison.data?.mode === 'range' && !comparison.isPlaceholderData ? comparison.data : undefined
-  const within = useMemo(
-    () => (compared && inRange ? new Set(inRange.aheadCommits.map((c) => c.hash)) : NONE),
-    [compared, inRange],
-  )
+  const within = useMemo(() => {
+    if (!compared || !inRange) return NONE
+    const listed = new Set(inRange.aheadCommits.map((c) => c.hash))
+    // Search results are not a history to follow, so there the list has to do.
+    if (listed.size === inRange.ahead || !layout) return listed
+    const loaded = loadedRange(
+      rows.flatMap((r) => (r.kind === 'commit' ? [r.commit] : [])),
+      inRange,
+    )
+    return new Set([...listed, ...loaded])
+  }, [compared, inRange, rows, layout])
 
-  const select = useCallback(
-    (hash: string, pick: Pick) => {
+  const setSelection = useCallback(
+    ({ commit, vs, range }: Selection) => {
       const next = new URLSearchParams(params)
       next.delete('vs')
       next.delete('range')
-      if (pick === 'only' || !selected || selected === WIP) {
-        next.set('commit', hash)
-      } else {
-        // The uncommitted changes are no commit to compare.
-        if (hash === WIP) return
-        next.set('commit', selected)
-        // Picking either of the two again leaves one selected.
-        const again = hash === selected || (pick === 'compare' && hash === vs)
-        if (!again) next.set('vs', hash)
-        if (!again && pick === 'range') next.set('range', '1')
-      }
+      next.set('commit', commit)
+      if (vs) next.set('vs', vs)
+      if (vs && range) next.set('range', '1')
       navigate({ search: next.toString() }, { replace: true })
     },
-    [navigate, params, selected, vs],
+    [navigate, params],
   )
+  const select = useCallback(
+    (hash: string, pick: PickKind) => {
+      // The uncommitted changes are no commit to compare.
+      const commit = selected === WIP ? '' : selected
+      if (hash === WIP && pick !== 'only' && commit) return
+      setSelection(pickCommit({ commit, vs }, hash, pick))
+    },
+    [setSelection, selected, vs],
+  )
+  const compare = useCallback((commit: string, vs: string) => setSelection({ commit, vs }), [setSelection])
 
   const loading = log.isPending
   const empty = !loading && rows.length === 0
@@ -136,6 +144,7 @@ export function HistoryScreen() {
             within={within}
             inGraph={inGraph}
             onSelect={select}
+            onCompare={compare}
             scrollKey={[repoId, q, JSON.stringify(view.request)].join('\n')}
             fileCount={fileCount}
           >

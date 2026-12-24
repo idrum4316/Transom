@@ -29,7 +29,7 @@ export function RevPicker({
       <Popover.Trigger asChild>
         <button className="tb min-w-0" aria-label={`${label}: ${rev ? revName(rev) : 'not chosen'}`}>
           <span className="text-small text-muted">{label}</span>
-          <span className={`max-w-[240px] truncate text-small ${rev ? 'mono' : 'text-muted'}`} title={rev}>
+          <span className={`max-w-[240px] truncate ${rev ? 'mono text-label' : 'text-small text-muted'}`} title={rev}>
             {rev ? revName(rev) : 'Choose…'}
           </span>
           <Icon name="chevron-down" className="text-muted" />

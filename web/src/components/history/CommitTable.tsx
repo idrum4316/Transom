@@ -4,12 +4,13 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNod
 import type { Commit } from '../../api/types'
 import { commitCommands as cc, menuEntries, useRepoCtx } from '../../commands'
 import { useColorOf, useHeadColor } from '../../lanes'
+import { keepsComparison, type PickKind } from '../../lib/compare'
 import { plural, shortHash } from '../../lib/format'
 import { COL_WIDTH, foldLayout, graphWidth, ROW_HEIGHT } from '../../lib/graph'
 import { useRefs } from '../../queries'
 import { CommitGraph } from '../CommitGraph'
 import { renderEntries, type MenuEntry } from '../Menu'
-import { CommitRow, WipRow, type Pick } from './CommitRows'
+import { CommitRow, WipRow } from './CommitRows'
 import { rowHash, WIP, type HistoryRows } from './useHistoryRows'
 import { useRevealCommit } from './useRevealCommit'
 import { useScrollMemory } from './useScrollMemory'
@@ -31,7 +32,9 @@ interface Props {
    * further down; undefined while that is being asked.
    */
   inGraph: boolean | undefined
-  onSelect: (hash: string, pick: Pick) => void
+  onSelect: (hash: string, pick: PickKind) => void
+  /** Selects two commits to compare, whatever is selected now. */
+  onCompare: (hash: string, vs: string) => void
   /** Identifies the list whose scroll position is remembered across visits. */
   scrollKey: string
   /** Files in the uncommitted-changes row. */
@@ -47,7 +50,7 @@ interface Props {
  * offers a context menu per commit.
  */
 export function CommitTable(props: Props) {
-  const { history, selected, vs, within, inGraph, onSelect, scrollKey, fileCount, children } = props
+  const { history, selected, vs, within, inGraph, onSelect, onCompare, scrollKey, fileCount, children } = props
   const { rows, rowIndex, layout, kinds, log } = history
   const refs = useRefs()
   const colorOf = useColorOf()
@@ -94,7 +97,7 @@ export function CommitTable(props: Props) {
   // One context menu serves every row; it is filled in for the row under
   // the pointer when it opens.
   const [menuCommit, setMenuCommit] = useState<Commit | null>(null)
-  // The commit that was selected before the menu's was, to compare it with.
+  // The commit selected when the menu opened on another, to compare it with.
   const [menuOther, setMenuOther] = useState<string>()
   const commitMenu = (c: Commit): MenuEntry[] => [
     ...menuEntries({ ...repo, hash: c.hash, subject: c.subject, isHead: c.head === true }, [
@@ -113,7 +116,7 @@ export function CommitTable(props: Props) {
       menuOther !== repo.head && {
         label: `Compare with selected ${shortHash(menuOther)}`,
         icon: 'compare',
-        onSelect: () => onSelect(menuOther, 'compare'),
+        onSelect: () => onCompare(c.hash, menuOther),
       },
     ...menuEntries({ ...repo, hash: c.hash, subject: c.subject, isHead: c.head === true }, [cc.copyHash]),
   ]
@@ -149,7 +152,7 @@ export function CommitTable(props: Props) {
               setMenuCommit(row.commit)
               setMenuOther(selected && selected !== WIP && selected !== hash ? selected : undefined)
               // A comparison stays as it is under a menu opened on it.
-              if (hash !== vs && !within.has(hash)) onSelect(hash, 'only')
+              if (!keepsComparison({ commit: selected, vs }, within, hash)) onSelect(hash, 'only')
             } else {
               // Nothing to offer here; leave the browser's menu alone too.
               e.preventDefault()

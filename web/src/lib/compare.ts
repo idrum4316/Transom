@@ -67,6 +67,69 @@ export function pickedComparison(
   return at(a) <= at(b) ? { from: b, to: a, mode } : { from: a, to: b, mode }
 }
 
+/**
+ * What picking a commit does: selects it alone, compares it with the one
+ * selected, or takes in the range between them.
+ */
+export type PickKind = 'only' | 'compare' | 'range'
+
+/** The commits selected in the history: one, or two that are compared. */
+export interface Selection {
+  commit: string
+  /** The second one. */
+  vs?: string
+  /** Whether the commits between the two are taken in. */
+  range?: boolean
+}
+
+/** The selection after a commit is picked. */
+export function pickCommit({ commit, vs }: Selection, hash: string, pick: PickKind): Selection {
+  if (pick === 'only' || !commit) return { commit: hash }
+  // Picking either of the two again leaves one selected.
+  if (hash === commit || (pick === 'compare' && hash === vs)) return { commit }
+  return { commit, vs: hash, range: pick === 'range' }
+}
+
+/** Whether a menu opened on a commit leaves the selection as it is: it is part of what is compared. */
+export function keepsComparison({ commit, vs }: Selection, within: ReadonlySet<string>, hash: string): boolean {
+  return vs !== undefined && (hash === commit || hash === vs || within.has(hash))
+}
+
+/**
+ * The commits of a range that are among those loaded, given in the history's
+ * order, children before parents: what leads to `to` but not to `base`. The
+ * server lists only the newest of a long range.
+ */
+export function loadedRange(
+  commits: Iterable<{ hash: string; parents: string[] }>,
+  { base, to }: { base: string; to: string },
+): Set<string> {
+  const reached = new Set([to])
+  const excluded = new Set([base])
+  const range = new Set<string>()
+  for (const { hash, parents } of commits) {
+    if (excluded.has(hash)) for (const p of parents) excluded.add(p)
+    else if (reached.has(hash)) {
+      range.add(hash)
+      for (const p of parents) reached.add(p)
+    }
+  }
+  return range
+}
+
+/** The id of the empty tree, in SHA-1 and SHA-256 repositories. */
+const EMPTY_TREES = [
+  '4b825dc642cb6eb9a060e54bf8d69288fbee4904',
+  '6ef19b41225c5369f1c104d45d8d85efa9b057b53b14b4b9b939dd74decc5321',
+]
+
+/** What the old side of a comparison's file changes is. */
+export function baseName(c: { mode: CompareMode; base: string; from: string }, fromName: string): string {
+  if (EMPTY_TREES.includes(c.base)) return 'nothing'
+  if (c.mode === 'range') return `parent of ${fromName}`
+  return c.base === c.from ? fromName : `${shortHash(c.base)}, where they diverged`
+}
+
 /** Says what the file changes of a comparison are, given the mode that was asked for. */
 export function explain(c: Pick<Comparison, 'mode'>, asked: CompareMode, from: string, to: string): string {
   if (c.mode === 'range') return `Everything changed from ${from} up to ${to}, both included.`

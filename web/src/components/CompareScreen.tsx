@@ -1,8 +1,8 @@
 import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
-import type { Commit, CompareMode, Comparison } from '../api/types'
+import type { Commit, CompareMode } from '../api/types'
 import { useCommitColors, useHeadColor } from '../lanes'
-import { explain, isHash, revName, type Compared } from '../lib/compare'
+import { baseName, explain, isHash, revName, type Compared } from '../lib/compare'
 import { plural, relativeDate, shortHash } from '../lib/format'
 import { useComparison, useRefs, useStatus } from '../queries'
 import { useRepoLinks } from '../repo'
@@ -181,7 +181,7 @@ function Result({ compared, path, onSwap }: { compared: Compared; path: string |
               {fromName} → {toName}
             </span>
           }
-          before={<Side label="Before" value={beforeName(c, fromName)} />}
+          before={<Side label="Before" value={baseName(c, fromName)} />}
           after={<Side label="After" value={toName} />}
           onPrev={index > 0 ? () => go(index - 1) : undefined}
           onNext={index < files.length - 1 ? () => go(index + 1) : undefined}
@@ -207,15 +207,6 @@ function Result({ compared, path, onSwap }: { compared: Compared; path: string |
       )}
     </>
   )
-}
-
-/** What the old side of a comparison's diffs is. */
-function beforeName(c: Comparison, fromName: string): string {
-  if (c.mode === 'range') {
-    const first = c.aheadCommits.find((x) => x.hash === c.from)
-    return first?.parents.length === 0 ? 'nothing' : `parent of ${fromName}`
-  }
-  return c.base === c.from ? fromName : `${shortHash(c.base)}, where they diverged`
 }
 
 /** The history to go back to: with both commits selected again when they were picked there. */
