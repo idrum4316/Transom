@@ -26,6 +26,15 @@ html[data-theme='gray'] {
   --onl: #0e0e0f;
   --add: #4ade80;
   --del: #f87171;
+  --syn-comment: #a9adb7;
+  --syn-keyword: #c9b3ff;
+  --syn-string: #f0c274;
+  --syn-number: #ffab80;
+  --syn-title: #8fbcff;
+  --syn-type: #5fdccb;
+  --syn-attr: #8ad8f5;
+  --syn-tag: #f7a3c0;
+  --syn-meta: #b5bfa0;
   --scrim: rgb(5 5 6 / 0.62);
   --shadow: 0 24px 64px rgb(0 0 0 / 0.55);
   color-scheme: dark;
@@ -63,6 +72,15 @@ html[data-theme='light'] {
   --onl: #ffffff;
   --add: #15803d;
   --del: #b91c1c;
+  --syn-comment: #515865;
+  --syn-keyword: #6d28d9;
+  --syn-string: #8a3f06;
+  --syn-number: #9f2f09;
+  --syn-title: #1d4fc4;
+  --syn-type: #0a5e57;
+  --syn-attr: #075985;
+  --syn-tag: #a3154f;
+  --syn-meta: #4d5a2a;
   --scrim: rgb(21 24 30 / 0.38);
   --shadow: 0 24px 64px rgb(21 24 30 / 0.22);
   color-scheme: light;
@@ -556,6 +574,35 @@ html[data-theme='light'] {
   }
   .g .del-c {
     background: color-mix(in srgb, var(--del) 13%, transparent);
+  }
+  /* Syntax colours; see TOKEN_KINDS. Colour only: a change of weight or style
+     could move text when highlighting arrives after the diff is shown. */
+  .syn-comment {
+    color: var(--syn-comment);
+  }
+  .syn-keyword {
+    color: var(--syn-keyword);
+  }
+  .syn-string {
+    color: var(--syn-string);
+  }
+  .syn-number {
+    color: var(--syn-number);
+  }
+  .syn-title {
+    color: var(--syn-title);
+  }
+  .syn-type {
+    color: var(--syn-type);
+  }
+  .syn-attr {
+    color: var(--syn-attr);
+  }
+  .syn-tag {
+    color: var(--syn-tag);
+  }
+  .syn-meta {
+    color: var(--syn-meta);
   }
   .g .void {
     background: repeating-linear-gradient(135deg, transparent 0 5px, var(--chip) 5px 6px);

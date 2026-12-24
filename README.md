@@ -101,8 +101,8 @@ In both modes, writes are accepted only from transom's own pages.
   that do not fit share its last column, drawn in grey.
 - **Commit details** — message, author, parents, changed files with line
   counts. Cherry-pick, revert, branch, tag, check out or reset from a commit.
-- **Diffs** — side by side or unified, with whitespace changes hidden on
-  request and the rest of the file one click away.
+- **Diffs** — side by side or unified, with syntax highlighting, whitespace
+  changes hidden on request and the rest of the file one click away.
 - **Working copy** — stage, unstage and discard files, review each change,
   commit or amend. Stage, unstage or discard a single hunk with the buttons in
   its header, or single lines: click their line numbers (shift-click or drag
@@ -118,9 +118,8 @@ In both modes, writes are accepted only from transom's own pages.
 The view keeps itself current, so commits and edits made in a terminal show
 up within a couple of seconds without reloading.
 
-Not there yet: syntax highlighting, interactive rebase, submodule management,
-and pull requests (the mockups show a tab for them; that needs a forge
-integration and is left out).
+Not there yet: interactive rebase, submodule management, and pull requests (the
+mockups show a tab for them; that needs a forge integration and is left out).
 
 ## Developing
 

@@ -13,8 +13,10 @@ import {
 import { useCallback, useEffect, useState } from 'react'
 import { actionRefreshes, type ActionName, type Refresh } from './api/actions'
 import { api, type DiffTarget, type GraphView } from './api/client'
-import type { Change, Status } from './api/types'
+import type { Change, FileDiff, Status } from './api/types'
 import { followChanges, staleAfter, useFeedLive } from './feed'
+import { highlight } from './highlight/client'
+import { canHighlight, highlightDiff, needsWholeFile, type DiffHighlights } from './highlight/diff'
 import { useRepoId } from './repoId'
 
 /** Query keys. Everything about one repository lives under ['repo', id]. */
@@ -39,6 +41,12 @@ export const keys = {
   diff: (id: string, target: DiffTarget, opts: DiffOptions) =>
     ['repo', id, 'diff', 'scope' in target ? 'worktree' : 'commit', target, opts] as const,
   worktreeDiffs: (id: string) => ['repo', id, 'diff', 'worktree'] as const,
+  /**
+   * A diff's highlighting, under the version of the contents it compares:
+   * what it was made from cannot change, so nothing refreshes it.
+   */
+  highlights: (id: string, diff: Pick<FileDiff, 'path' | 'oldPath' | 'version'>, opts: DiffOptions) =>
+    ['repo', id, 'highlights', diff.path, diff.oldPath, diff.version, opts] as const,
   /** The submodule list, under the status hashes it was loaded at; see useSubmodules. */
   submodules: (id: string, at: string) => ['repo', id, 'submodules', at] as const,
 }
@@ -248,6 +256,57 @@ export function useDiff(target: DiffTarget, opts: DiffOptions, live: boolean) {
     refetchInterval: live && !feedLive ? DIFF_POLL_MS : false,
     staleTime: live ? 0 : Infinity,
   })
+}
+
+/**
+ * Syntax highlighting for the diff useDiff returned, once it is ready. While
+ * a newer diff of the same file is highlighted, the last one's stands in.
+ */
+export function useDiffHighlights(
+  query: ReturnType<typeof useDiff>,
+  target: DiffTarget,
+  opts: DiffOptions,
+): DiffHighlights | undefined {
+  const repoId = useRepoId()
+  const qc = useQueryClient()
+  // While the next diff loads, the last one is still shown: go by what that
+  // one was loaded with, not by what is being asked for.
+  const [shown, setShown] = useState<{ diff: FileDiff; target: DiffTarget; opts: DiffOptions }>()
+  if (query.data && !query.isPlaceholderData && shown?.diff !== query.data) {
+    setShown({ diff: query.data, target, opts })
+  }
+  const diff = shown?.diff
+
+  const { data } = useQuery({
+    queryKey: keys.highlights(repoId, diff ?? { path: '' }, shown?.opts ?? {}),
+    queryFn: async ({ signal }) => {
+      const { diff, target, opts } = shown!
+      let source = diff
+      if (!opts.full && needsWholeFile(diff)) {
+        const fullOpts = { ...opts, full: true }
+        const fullKey = keys.diff(repoId, target, fullOpts)
+        let whole = qc.getQueryData<FileDiff>(fullKey)
+        if (whole?.version !== diff.version) {
+          // Without the whole file, the lines shown are still worth highlighting.
+          whole = await api.diff(repoId, target, fullOpts, signal).catch(() => undefined)
+          signal.throwIfAborted()
+          // Kept, so that showing the whole file is immediate.
+          if (whole) qc.setQueryData(fullKey, whole)
+        }
+        // The file may have changed since; its new diff is then on its way.
+        if (whole && whole.version === diff.version && !whole.truncated) source = whole
+      }
+      return highlightDiff(source, highlight, signal)
+    },
+    enabled: !!diff?.version && canHighlight(diff),
+    staleTime: Infinity,
+    // Plain text will do if it failed; trying again each time the window is focused won't help.
+    refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
+    structuralSharing: false,
+    placeholderData: (last, lastQuery) => (lastQuery?.queryKey[3] === diff?.path ? last : undefined),
+  })
+  return data ?? undefined
 }
 
 /**
