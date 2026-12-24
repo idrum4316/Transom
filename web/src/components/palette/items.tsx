@@ -3,6 +3,7 @@ import { useNavigate, useSearchParams } from 'react-router'
 import {
   branchCommands as bc,
   commitCommands as cc,
+  remoteCommands as rmc,
   repoCommands as rc,
   useRepoCtx,
   type Command,
@@ -182,6 +183,7 @@ export function useCommandItems(setInput: (input: string) => void): Item[] {
   const links = useRepoLinks()
   const navigate = useNavigate()
   const selected = useSelectedCommit()
+  const remotes = useRefs()?.remotes
 
   return useMemo(() => {
     const list: Item[] = []
@@ -237,6 +239,14 @@ export function useCommandItems(setInput: (input: string) => void): Item[] {
     command(rc.pullRebase, repo)
     command(rc.pullFastForward, repo)
     command(rc.forcePush, repo)
+    command(rc.addRemote, repo)
+    for (const remote of remotes ?? []) {
+      const ctx = { ...repo, remote }
+      // Ids tell the items apart, so each names its remote.
+      for (const cmd of [rmc.fetch, rmc.edit, rmc.copyUrl, rmc.remove]) {
+        command({ ...cmd, id: `${cmd.id}:${remote.name}` }, ctx)
+      }
+    }
     item('history', 'branch', 'Go to history', () => navigate(links.history()))
     item('changes', 'edit', 'Go to working copy', () => navigate(links.changes()))
     item('open-repo', 'folder', 'Open repository…', () => openDialog({ type: 'open-repo' }))
@@ -245,7 +255,7 @@ export function useCommandItems(setInput: (input: string) => void): Item[] {
       item(`theme-${theme}`, 'theme', `Theme: ${theme[0].toUpperCase()}${theme.slice(1)}`, () => setPrefs({ theme }))
     }
     return list
-  }, [repo, selected, headColor, links, navigate, openDialog, setInput])
+  }, [repo, selected, remotes, headColor, links, navigate, openDialog, setInput])
 }
 
 export interface CommitItems {

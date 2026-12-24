@@ -384,11 +384,10 @@ func pushRejected(stderr string) bool {
 }
 
 func (r *Repo) defaultRemote(ctx context.Context) (string, error) {
-	out, err := r.read(ctx, "remote")
+	remotes, err := r.remoteNames(ctx)
 	if err != nil {
 		return "", err
 	}
-	remotes := strings.Fields(string(out))
 	if len(remotes) == 0 {
 		return "", invalidf("this repository has no remote to push to")
 	}

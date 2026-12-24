@@ -1,6 +1,6 @@
 import { useMemo } from 'react'
 import { useActions, type Actions } from './actions'
-import type { Branch, RepoState, Stash, Tag } from './api/types'
+import type { Branch, Remote, RepoState, Stash, Tag } from './api/types'
 import type { IconName } from './components/Icon'
 import type { MenuEntry } from './components/Menu'
 import { branchComparison, revName } from './lib/compare'
@@ -8,8 +8,8 @@ import { shortHash } from './lib/format'
 import { useRefs, useStatus } from './queries'
 
 /**
- * Every operation the interface offers on a commit, branch, tag, stash or the
- * repository, defined once. Context menus, buttons and the command palette
+ * Every operation the interface offers on a commit, branch, tag, stash, remote
+ * or the repository, defined once. Context menus, buttons and the command palette
  * pick commands from here by id, so when an operation is available and what
  * it is called are decided in one place. Running it is up to useActions().
  */
@@ -63,6 +63,10 @@ export interface TagCtx extends RepoCtx {
 
 export interface StashCtx extends RepoCtx {
   stash: Stash
+}
+
+export interface RemoteCtx extends RepoCtx {
+  remote: Remote
 }
 
 /** What operations on the current branch are applied to. */
@@ -141,6 +145,13 @@ export const repoCommands = define<RepoCtx>()({
     icon: 'plus',
     enabled: always,
     run: (c) => c.actions.createBranch(),
+  },
+  addRemote: {
+    id: 'repo.add-remote',
+    label: () => 'Add remote…',
+    icon: 'cloud',
+    enabled: always,
+    run: (c) => c.actions.addRemote(),
   },
   compare: {
     id: 'repo.compare',
@@ -390,6 +401,45 @@ export const stashCommands = define<StashCtx>()({
     danger: true,
     enabled: always,
     run: (c) => c.actions.stashDrop(c.stash),
+  },
+})
+
+/** False for a remote that only has tracking branches left; see Remote.url. */
+const isConfigured = (c: RemoteCtx) => c.remote.url !== ''
+
+export const remoteCommands = define<RemoteCtx>()({
+  fetch: {
+    id: 'remote.fetch',
+    label: () => 'Fetch',
+    title: (c) => `Fetch ${c.remote.name}`,
+    icon: 'fetch',
+    enabled: isConfigured,
+    run: (c) => void c.actions.fetchRemote(c.remote.name),
+  },
+  edit: {
+    id: 'remote.edit',
+    label: () => 'Edit remote…',
+    title: (c) => `Edit remote ${c.remote.name}…`,
+    icon: 'edit',
+    enabled: isConfigured,
+    run: (c) => c.actions.editRemote(c.remote),
+  },
+  copyUrl: {
+    id: 'remote.copy-url',
+    label: () => 'Copy URL',
+    title: (c) => `Copy URL of ${c.remote.name}`,
+    icon: 'copy',
+    enabled: (c) => c.remote.configUrl !== '',
+    run: (c) => void c.actions.copy(c.remote.configUrl, 'remote URL'),
+  },
+  remove: {
+    id: 'remote.remove',
+    label: () => 'Remove remote…',
+    title: (c) => `Remove remote ${c.remote.name}…`,
+    icon: 'trash',
+    danger: true,
+    enabled: isConfigured,
+    run: (c) => c.actions.removeRemote(c.remote),
   },
 })
 

@@ -235,7 +235,42 @@ var actions = map[string]action{
 		}
 		return repo.DeleteTag(ctx, req.Name)
 	}),
-	"fetch": noBody(func(ctx context.Context, repo *git.Repo) (string, error) {
+	"remote-add": withBody(func(ctx context.Context, repo *git.Repo, req struct {
+		Name string `json:"name"`
+		URL  string `json:"url"`
+	}) (string, error) {
+		switch {
+		case req.Name == "":
+			return "", missing("name")
+		case req.URL == "":
+			return "", missing("url")
+		}
+		return repo.AddRemote(ctx, req.Name, req.URL)
+	}),
+	"remote-edit": withBody(func(ctx context.Context, repo *git.Repo, req struct {
+		Name    string `json:"name"`
+		NewName string `json:"newName"`
+		URL     string `json:"url"`
+	}) (string, error) {
+		if req.Name == "" {
+			return "", missing("name")
+		}
+		return repo.EditRemote(ctx, req.Name, req.NewName, req.URL)
+	}),
+	"remote-remove": withBody(func(ctx context.Context, repo *git.Repo, req struct {
+		Name string `json:"name"`
+	}) (string, error) {
+		if req.Name == "" {
+			return "", missing("name")
+		}
+		return repo.RemoveRemote(ctx, req.Name)
+	}),
+	"fetch": withBody(func(ctx context.Context, repo *git.Repo, req struct {
+		Remote string `json:"remote"`
+	}) (string, error) {
+		if req.Remote != "" {
+			return repo.FetchRemote(ctx, req.Remote)
+		}
 		return repo.Fetch(ctx)
 	}),
 	"pull": withBody(func(ctx context.Context, repo *git.Repo, req struct {

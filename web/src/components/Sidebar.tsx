@@ -1,8 +1,17 @@
 import { useState } from 'react'
 import { Link, useNavigate } from 'react-router'
 import { useActions } from '../actions'
-import type { Branch, RemoteBranch, Stash, Submodule, Tag } from '../api/types'
-import { branchCommands as bc, menuEntries, runIfEnabled, stashCommands as sc, tagCommands as tc, useRepoCtx } from '../commands'
+import type { Branch, Remote, RemoteBranch, Stash, Submodule, Tag } from '../api/types'
+import {
+  branchCommands as bc,
+  menuEntries,
+  remoteCommands as rmc,
+  repoCommands as rc,
+  runIfEnabled,
+  stashCommands as sc,
+  tagCommands as tc,
+  useRepoCtx,
+} from '../commands'
 import { entryBranches, groupBranches } from '../lib/branchgroups'
 import { sortBranches, tint } from '../lib/colors'
 import { plural, shortAge, shortDate, shortHash } from '../lib/format'
@@ -115,7 +124,10 @@ export function Sidebar({ selected, view }: { selected?: string; view: GraphView
     ]
   }
 
-  const remoteMenu = (b: RemoteBranch) => (): MenuEntry[] => {
+  const remoteMenu = (remote: Remote) => (): MenuEntry[] =>
+    menuEntries({ ...repo, remote }, [rmc.fetch, rmc.edit, rmc.copyUrl, 'separator', rmc.remove])
+
+  const remoteBranchMenu = (b: RemoteBranch) => (): MenuEntry[] => {
     const ctx = { ...repo, name: b.name }
     return [
       ...menuEntries(ctx, [bc.checkout, bc.compare, bc.merge, bc.rebase, 'separator']),
@@ -266,28 +278,36 @@ export function Sidebar({ selected, view }: { selected?: string; view: GraphView
         {refs && branches.length === 0 && <p className="m-0 px-2.5 py-1 text-small text-muted">No branches yet</p>}
       </div>
 
-      {refs && refs.remotes.length > 0 && (
+      {refs && (
         <div>
-          <p className="side-h">Remotes</p>
+          <div className="flex items-center justify-between">
+            <p className="side-h">Remotes</p>
+            <button className="ib" aria-label="Add remote" title="Add remote" onClick={() => rc.addRemote.run(repo)}>
+              <Icon name="plus" size={14} />
+            </button>
+          </div>
+          {refs.remotes.length === 0 && <p className="m-0 px-2.5 py-1 text-small text-muted">No remotes yet</p>}
           {refs.remotes.map((remote) => {
             const open = openRemotes[remote.name] ?? false
             return (
               <div key={remote.name}>
-                <button
-                  className="sb"
-                  aria-expanded={open}
-                  title={remote.url}
-                  onClick={() => setOpenRemotes((o) => ({ ...o, [remote.name]: !open }))}
-                >
-                  <Icon name={open ? 'chevron-down' : 'chevron-right'} className="text-muted" />
-                  <span className="grow">{remote.name}</span>
-                  <span className="meta">{plural(remote.branches.length, 'branch', 'branches')}</span>
-                </button>
+                <WithContextMenu entries={remoteMenu(remote)}>
+                  <button
+                    className="sb"
+                    aria-expanded={open}
+                    title={remote.url ? `${remote.url}\nRight-click to fetch, edit or remove` : 'No longer configured'}
+                    onClick={() => setOpenRemotes((o) => ({ ...o, [remote.name]: !open }))}
+                  >
+                    <Icon name={open ? 'chevron-down' : 'chevron-right'} className="text-muted" />
+                    <span className="grow">{remote.name}</span>
+                    <span className="meta">{plural(remote.branches.length, 'branch', 'branches')}</span>
+                  </button>
+                </WithContextMenu>
                 {open &&
                   remote.branches.map((b) => {
                     const ref = `refs/remotes/${b.name}`
                     return (
-                      <WithContextMenu key={b.name} entries={remoteMenu(b)}>
+                      <WithContextMenu key={b.name} entries={remoteBranchMenu(b)}>
                         <div className="sbrow" data-out={!view.followed.has(ref) || undefined}>
                           <button
                             className="sb pl-9"

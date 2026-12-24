@@ -31,7 +31,13 @@ export interface ActionBodies {
   /** An empty or missing ref tags HEAD. */
   tag: { name: string; ref?: string }
   'tag-delete': { name: string }
-  fetch: undefined
+  /** Configures a remote without contacting it. */
+  'remote-add': { name: string; url: string }
+  /** Renames a remote, changes its fetch URL, or both; what is left out stays. */
+  'remote-edit': { name: string; newName?: string; url?: string }
+  'remote-remove': { name: string }
+  /** Fetches one remote, or all of them when none is named. */
+  fetch: { remote?: string }
   /** An empty mode follows the repository's git config. */
   pull: { mode?: '' | 'rebase' | 'ff-only' }
   push: { force?: boolean }
@@ -97,6 +103,8 @@ const stashes = ['status', 'worktree', 'refs'] as const
  * the same and refs (which report each branch's upstream) must be reloaded.
  */
 const withRefs = stashes
+/** Remotes and upstreams are git config, which refsHash does not cover. */
+const remotes = ['status', 'refs'] as const
 
 /** What each action refreshes; see Refresh. */
 export const actionRefreshes: { readonly [K in ActionName]: readonly Refresh[] } = {
@@ -112,6 +120,9 @@ export const actionRefreshes: { readonly [K in ActionName]: readonly Refresh[] }
   'branch-delete': workingCopy,
   tag: workingCopy,
   'tag-delete': workingCopy,
+  'remote-add': remotes,
+  'remote-edit': remotes,
+  'remote-remove': remotes,
   fetch: workingCopy,
   pull: workingCopy,
   push: withRefs,

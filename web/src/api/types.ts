@@ -162,8 +162,24 @@ export interface RemoteBranch {
 /** Remote is a configured remote and its tracking branches. */
 export interface Remote {
   name: string
-  /** URL is the fetch URL in display form: no scheme and no credentials. */
+  /**
+   * URL is the fetch URL in display form: no scheme and no credentials.
+   * It is empty for a remote that is no longer configured but has left
+   * tracking branches behind.
+   */
   url: string
+  /**
+   * ConfigURL is the fetch URL as configured, to edit or copy, but for any
+   * credentials in it.
+   */
+  configUrl: string
+  /** HasCredentials is set when credentials were left out of ConfigURL. */
+  hasCredentials?: boolean
+  /**
+   * PushURL is the URL pushes go to, in display form, when one is
+   * configured separately.
+   */
+  pushUrl?: string
   branches: RemoteBranch[]
 }
 

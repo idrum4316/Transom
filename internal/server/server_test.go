@@ -553,6 +553,33 @@ func TestStashDropNeedsIndex(t *testing.T) {
 	}
 }
 
+func TestRemotesAPI(t *testing.T) {
+	f := newFixture(t, "")
+	base := "/api/repos/" + f.id
+	for _, step := range []struct {
+		action, body string
+		code         int
+	}{
+		{"remote-add", `{"name":"origin"}`, http.StatusBadRequest},
+		{"remote-add", `{"name":"origin","url":"https://me:s3cret@example.com/a.git"}`, http.StatusOK},
+		{"remote-add", `{"name":"origin","url":"https://example.com/b.git"}`, http.StatusUnprocessableEntity},
+		{"remote-edit", `{"newName":"up"}`, http.StatusBadRequest},
+		{"remote-edit", `{"name":"origin","newName":"up"}`, http.StatusOK},
+		{"remote-remove", `{}`, http.StatusBadRequest},
+	} {
+		if code, body, _ := f.do("POST", base+"/"+step.action, step.body); code != step.code {
+			t.Errorf("%s %s: %d %s, want %d", step.action, step.body, code, body, step.code)
+		}
+	}
+	_, refs, _ := f.do("GET", base+"/refs", "")
+	if !strings.Contains(refs, `"configUrl":"https://example.com/a.git"`) || strings.Contains(refs, "s3cret") {
+		t.Errorf("refs = %s", refs)
+	}
+	if code, body, _ := f.do("POST", base+"/remote-remove", `{"name":"up"}`); code != http.StatusOK {
+		t.Errorf("remote-remove: %d %s", code, body)
+	}
+}
+
 // The client names every action in ActionBodies; a name only one side knows
 // would fail at runtime.
 func TestActionNamesMatchClient(t *testing.T) {
