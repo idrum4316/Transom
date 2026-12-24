@@ -28,6 +28,10 @@ export default defineConfig({
     // One chunk is fine: everything is served from the same binary.
     chunkSizeWarningLimit: 800,
   },
+  // The highlighting worker loads grammars on demand, which needs module chunks.
+  worker: { format: 'es' },
+  // Finds the worker's dependencies at startup; found later, they reload the page.
+  optimizeDeps: { entries: ['index.html', 'src/highlight/worker.ts'] },
   server: {
     proxy: { '/api': backend },
   },

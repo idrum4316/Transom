@@ -7,16 +7,20 @@ import {
   useMemo,
   useRef,
   useState,
+  type CSSProperties,
   type MouseEvent,
   type ReactNode,
 } from 'react'
 import { Link } from 'react-router'
 import type { DiffTarget } from '../api/client'
 import type { DiffHunk, DiffLine, FileDiff, SubmoduleDiff } from '../api/types'
-import { hiddenLines, hunkHeader, splitRows } from '../lib/diffrows'
+import type { DiffHighlights, DiffSide } from '../highlight/diff'
+import { TOKEN_KINDS } from '../highlight/tokens'
+import { hiddenLines, hunkHeader, splitRows, type SplitRow } from '../lib/diffrows'
 import { plural, relativeDate, shortHash, splitPath } from '../lib/format'
 import { diffKeys, hunkTarget, keyRange, lineKey, lineNumbers, pickedIn, type LineKey } from '../lib/lineselect'
-import { useDiff } from '../queries'
+import { SCROLL_ROOT, useNearViewport } from '../lib/nearViewport'
+import { useDiff, useDiffHighlights } from '../queries'
 import { useRepoLinks } from '../repo'
 import { setPrefs, usePrefs } from '../state/prefs'
 import { Icon } from './Icon'
@@ -52,6 +56,9 @@ interface HunkProps {
   /** How many lines are selected in all, when some of them are in this hunk; else 0. */
   count: number
   staging?: HunkStaging
+  highlights?: DiffHighlights
+  /** It is the first hunk of the diff. */
+  first: boolean
 }
 
 /** What makes a changed line's number pick the line out, when lines can be picked. */
@@ -71,7 +78,7 @@ function gutter(key: LineKey | undefined, staging: HunkStaging | undefined) {
   }
 }
 
-function HunkHead({ hunk, count, staging, span }: Omit<HunkProps, 'picked'> & { span?: number }) {
+function HunkHead({ hunk, count, staging, span }: Pick<HunkProps, 'hunk' | 'count' | 'staging'> & { span?: number }) {
   if (!staging) {
     return (
       <div className="cd hunk hunk-head" style={{ gridColumn: span ? `span ${span}` : undefined }}>
@@ -105,14 +112,44 @@ function HunkHead({ hunk, count, staging, span }: Omit<HunkProps, 'picked'> & { 
   )
 }
 
-function Text({ line }: { line: DiffLine }) {
+/** A line's text, with its tokens in colour once highlights has them. */
+function colored(text: string, tokens: Uint16Array | undefined): ReactNode {
+  if (!tokens || tokens.length === 0) return text
+  const parts: ReactNode[] = []
+  let start = 0
+  for (let i = 0; i < tokens.length; i += 2) {
+    const part = text.slice(start, tokens[i])
+    const kind = tokens[i + 1]
+    parts.push(
+      kind === 0 ? (
+        part
+      ) : (
+        <span key={i} className={'syn-' + TOKEN_KINDS[kind]}>
+          {part}
+        </span>
+      ),
+    )
+    start = tokens[i]
+  }
+  if (start < text.length) parts.push(text.slice(start))
+  return parts
+}
+
+interface TextProps {
+  line: DiffLine
+  /** The version of the file to take the line's colours from. */
+  side: DiffSide
+  highlights?: DiffHighlights
+}
+
+const Text = memo(function Text({ line, side, highlights }: TextProps) {
   return (
     <>
-      {line.text}
+      {colored(line.text, highlights?.get(line, side))}
       {line.noEol && <span className="text-muted select-none"> ⏎ no newline at end of file</span>}
     </>
   )
-}
+})
 
 /** Row telling how many unchanged lines are hidden; clicking shows the whole file. */
 function Gap({ lines, columns, onExpand }: { lines: number; columns: number; onExpand?: () => void }) {
@@ -133,16 +170,35 @@ function Gap({ lines, columns, onExpand }: { lines: number; columns: number; onE
   )
 }
 
-const SplitHunk = memo(function SplitHunk({ hunk, picked, count, staging }: HunkProps) {
-  const rows = splitRows(hunk.lines)
+/** Rows per block. Blocks off screen are skipped by the browser, and get their colours when scrolled near. */
+const BLOCK_ROWS = 100
+
+const blocksOf = <T,>(rows: T[]): T[][] =>
+  Array.from({ length: Math.ceil(rows.length / BLOCK_ROWS) }, (_, i) =>
+    rows.slice(i * BLOCK_ROWS, (i + 1) * BLOCK_ROWS),
+  )
+
+interface BlockProps<T> {
+  rows: T[]
+  /** The selected lines among the rows, as pickedIn gives them. */
+  picked: string
+  staging?: HunkStaging
+  highlights?: DiffHighlights
+  /** Highlight at once, as the block is likely on screen from the start. */
+  first: boolean
+}
+
+const blockStyle = (rows: number): CSSProperties => ({
+  contentVisibility: 'auto',
+  containIntrinsicSize: `auto ${rows * LINE_HEIGHT}px`,
+})
+
+const SplitBlock = memo(function SplitBlock({ rows, picked, staging, highlights, first }: BlockProps<SplitRow>) {
+  const { ref, near } = useNearViewport<HTMLDivElement>(first)
+  const hl = near ? highlights : undefined
   const selected = new Set(picked.split(' '))
   return (
-    <div
-      className="g split"
-      style={{ contentVisibility: 'auto', containIntrinsicSize: `auto ${(rows.length + 1) * LINE_HEIGHT}px` }}
-    >
-      <div className="ln hunk" />
-      <HunkHead hunk={hunk} count={count} staging={staging} span={3} />
+    <div ref={ref} className="g split" style={blockStyle(rows.length)}>
       {rows.map(({ left, right }, i) => {
         const l = !left ? 'void' : left.kind === 'del' ? 'del' : ''
         const r = !right ? 'void' : right.kind === 'add' ? 'add' : ''
@@ -158,11 +214,15 @@ const SplitHunk = memo(function SplitHunk({ hunk, picked, count, staging }: Hunk
             <div className={cls('ln', l === 'del' ? 'del-n' : l, lg && 'pick', lOn && 'sel')} {...lg}>
               {left?.old}
             </div>
-            <div className={cls('cd', l === 'del' ? 'del-c' : l, lOn && 'sel')}>{left && <Text line={left} />}</div>
+            <div className={cls('cd', l === 'del' ? 'del-c' : l, lOn && 'sel')}>
+              {left && <Text line={left} side="old" highlights={hl} />}
+            </div>
             <div className={cls('ln divide', r === 'add' ? 'add-n' : r, rg && 'pick', rOn && 'sel')} {...rg}>
               {right?.new}
             </div>
-            <div className={cls('cd', r === 'add' ? 'add-c' : r, rOn && 'sel')}>{right && <Text line={right} />}</div>
+            <div className={cls('cd', r === 'add' ? 'add-c' : r, rOn && 'sel')}>
+              {right && <Text line={right} side="new" highlights={hl} />}
+            </div>
           </Fragment>
         )
       })}
@@ -170,17 +230,43 @@ const SplitHunk = memo(function SplitHunk({ hunk, picked, count, staging }: Hunk
   )
 })
 
-const UnifiedHunk = memo(function UnifiedHunk({ hunk, picked, count, staging }: HunkProps) {
+const SplitHunk = memo(function SplitHunk({ hunk, picked, count, staging, highlights, first }: HunkProps) {
+  const blocks = useMemo(
+    () =>
+      blocksOf(splitRows(hunk.lines)).map((rows) => ({
+        rows,
+        lines: rows.flatMap(({ left, right }) => [left, right].filter((l) => l !== undefined)),
+      })),
+    [hunk.lines],
+  )
+  const selected = new Set(picked && picked.split(' '))
+  return (
+    <>
+      <div className="g split">
+        <div className="ln hunk" />
+        <HunkHead hunk={hunk} count={count} staging={staging} span={3} />
+      </div>
+      {blocks.map(({ rows, lines }, i) => (
+        <SplitBlock
+          key={i}
+          rows={rows}
+          picked={pickedIn({ lines }, selected)}
+          staging={staging}
+          highlights={highlights}
+          first={first && i === 0}
+        />
+      ))}
+    </>
+  )
+})
+
+const UnifiedBlock = memo(function UnifiedBlock({ rows, picked, staging, highlights, first }: BlockProps<DiffLine>) {
+  const { ref, near } = useNearViewport<HTMLDivElement>(first)
+  const hl = near ? highlights : undefined
   const selected = new Set(picked.split(' '))
   return (
-    <div
-      className="g unified"
-      style={{ contentVisibility: 'auto', containIntrinsicSize: `auto ${(hunk.lines.length + 1) * LINE_HEIGHT}px` }}
-    >
-      <div className="ln hunk" />
-      <div className="ln hunk" />
-      <HunkHead hunk={hunk} count={count} staging={staging} />
-      {hunk.lines.map((line, i) => {
+    <div ref={ref} className="g unified" style={blockStyle(rows.length)}>
+      {rows.map((line, i) => {
         const k = line.kind === 'ctx' ? '' : line.kind
         const key = lineKey(line)
         const on = !!key && selected.has(key)
@@ -195,12 +281,36 @@ const UnifiedHunk = memo(function UnifiedHunk({ hunk, picked, count, staging }: 
               {line.new}
             </div>
             <div className={cls('cd', k && k + '-c', on && 'sel')}>
-              <Text line={line} />
+              <Text line={line} side={line.kind === 'del' ? 'old' : 'new'} highlights={hl} />
             </div>
           </Fragment>
         )
       })}
     </div>
+  )
+})
+
+const UnifiedHunk = memo(function UnifiedHunk({ hunk, picked, count, staging, highlights, first }: HunkProps) {
+  const blocks = useMemo(() => blocksOf(hunk.lines), [hunk.lines])
+  const selected = new Set(picked && picked.split(' '))
+  return (
+    <>
+      <div className="g unified">
+        <div className="ln hunk" />
+        <div className="ln hunk" />
+        <HunkHead hunk={hunk} count={count} staging={staging} />
+      </div>
+      {blocks.map((rows, i) => (
+        <UnifiedBlock
+          key={i}
+          rows={rows}
+          picked={pickedIn({ lines: rows }, selected)}
+          staging={staging}
+          highlights={highlights}
+          first={first && i === 0}
+        />
+      ))}
+    </>
   )
 })
 
@@ -327,6 +437,7 @@ export function DiffBody({
   staging,
   selected = NONE,
   workTree,
+  highlights,
 }: {
   diff: FileDiff
   layout: 'split' | 'unified'
@@ -335,6 +446,7 @@ export function DiffBody({
   selected?: ReadonlySet<LineKey>
   /** The diff is of the work tree against the index. */
   workTree?: boolean
+  highlights?: DiffHighlights
 }) {
   if (diff.nested) return <NestedBody path={diff.path} />
   if (diff.submodule) return <SubmoduleBody path={diff.path} sub={diff.submodule} workTree={workTree} />
@@ -355,7 +467,14 @@ export function DiffBody({
         return (
           <Fragment key={i}>
             <Gap lines={gaps[i]} columns={columns} onExpand={onExpand} />
-            <Hunk hunk={hunk} picked={picked} count={picked ? selected.size : 0} staging={staging} />
+            <Hunk
+              hunk={hunk}
+              picked={picked}
+              count={picked ? selected.size : 0}
+              staging={staging}
+              highlights={highlights}
+              first={i === 0}
+            />
           </Fragment>
         )
       })}
@@ -538,6 +657,7 @@ export function DiffPane({ target, subtitle, before, after, onPrev, onNext, live
   const opts = { ignoreWhitespace: prefs.hideWhitespace, full }
   const query = useDiff(target, opts, !!live)
   const diff = query.data
+  const highlights = useDiffHighlights(query, target, opts)
   const parts = useHunkStaging(staging, query, id, prefs.hideWhitespace)
   const [dir, name] = splitPath(target.path)
 
@@ -605,10 +725,17 @@ export function DiffPane({ target, subtitle, before, after, onPrev, onNext, live
         </div>
       )}
 
-      <div className="min-h-0 flex-1 overflow-auto" style={{ opacity: query.isPlaceholderData ? 0.6 : 1 }}>
+      <div
+        {...SCROLL_ROOT}
+        className="min-h-0 flex-1 overflow-auto"
+        style={{ opacity: query.isPlaceholderData ? 0.6 : 1 }}
+      >
         {diff ? (
           <DiffBody
+            // Which blocks have come into view is known per file.
+            key={diff.path}
             diff={diff}
+            highlights={highlights}
             layout={prefs.diffLayout}
             onExpand={full ? undefined : () => setFullFor(id)}
             staging={parts.staging}

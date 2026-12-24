@@ -15,7 +15,7 @@ export function lineKey(line: DiffLine): LineKey | undefined {
 }
 
 /** The changed lines of a hunk, in the order the unified view lists them. */
-export function hunkKeys(hunk: DiffHunk): LineKey[] {
+export function hunkKeys(hunk: Pick<DiffHunk, 'lines'>): LineKey[] {
   return hunk.lines.flatMap((line) => lineKey(line) ?? [])
 }
 
@@ -43,8 +43,8 @@ export function hunkTarget(hunk: DiffHunk, selected: ReadonlySet<LineKey>): Line
   return own.some((k) => selected.has(k)) ? [...selected] : own
 }
 
-/** The selected keys among a hunk's lines, as one string that stays equal while they do. */
-export function pickedIn(hunk: DiffHunk, selected: ReadonlySet<LineKey>): string {
+/** The selected keys among the lines of a hunk, or of part of one, as one string that stays equal while they do. */
+export function pickedIn(hunk: Pick<DiffHunk, 'lines'>, selected: ReadonlySet<LineKey>): string {
   if (selected.size === 0) return ''
   return hunkKeys(hunk)
     .filter((k) => selected.has(k))
