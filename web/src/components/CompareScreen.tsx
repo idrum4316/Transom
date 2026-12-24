@@ -2,14 +2,12 @@ import { useState } from 'react'
 import { Link, useNavigate, useSearchParams } from 'react-router'
 import type { Commit, CompareMode } from '../api/types'
 import { useCommitColors, useHeadColor } from '../lanes'
-import { baseName, explain, isHash, revName, type Compared } from '../lib/compare'
+import { baseName, explain, revName, type Compared } from '../lib/compare'
 import { plural, relativeDate, shortHash } from '../lib/format'
 import { useComparison, useRefs, useStatus } from '../queries'
 import { useRepoLinks } from '../repo'
-import { useRepoId } from '../repoId'
 import { DiffPane, Side } from './DiffView'
 import { FileNav, FilesHeading } from './FileLists'
-import { lastVisit, searchFor } from './history/lastSearch'
 import { Icon } from './Icon'
 import { RevPicker } from './RevPicker'
 
@@ -83,7 +81,7 @@ export function CompareScreen() {
   return (
     <div className="flex min-w-0 flex-1 flex-col">
       <div className="flex flex-wrap items-center gap-2 border-b border-line bg-panel px-4 py-2">
-        <h1 className="m-0 mr-1 text-title font-semibold">Compare</h1>
+        <h1 className="sr-only">Compare</h1>
         <RevPicker label="From" rev={from} onPick={(from) => pick({ from })} />
         <button className="tb px-2.5" aria-label="Swap the two sides" title="Swap" disabled={!from || !to} onClick={swap}>
           <Icon name="swap" />
@@ -130,7 +128,6 @@ function Result({ compared, path, onSwap }: { compared: Compared; path: string |
   const navigate = useNavigate()
   const headColor = useHeadColor()
   const commitColors = useCommitColors()
-  const back = useBackTo(compared)
   const { data: c, error, isPlaceholderData } = useComparison(compared)
   const [fromName, toName] = [revName(from), revName(to)]
 
@@ -185,7 +182,6 @@ function Result({ compared, path, onSwap }: { compared: Compared; path: string |
           after={<Side label="After" value={toName} />}
           onPrev={index > 0 ? () => go(index - 1) : undefined}
           onNext={index < files.length - 1 ? () => go(index + 1) : undefined}
-          back={back}
         />
       ) : (
         <main className="flex-1 bg-panel p-6 text-muted" style={loading}>
@@ -207,14 +203,4 @@ function Result({ compared, path, onSwap }: { compared: Compared; path: string |
       )}
     </>
   )
-}
-
-/** The history to go back to: with both commits selected again when they were picked there. */
-function useBackTo({ from, to, mode }: Compared): string {
-  const links = useRepoLinks()
-  const repoId = useRepoId()
-  if (!isHash(from) || !isHash(to)) return links.history()
-  // The one selected first is where the list was left.
-  const [first, vs] = lastVisit(repoId)?.selected === from ? [from, to] : [to, from]
-  return links.history(first, searchFor(repoId, first), { vs, range: mode === 'range' })
 }

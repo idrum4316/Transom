@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { useMatch, useNavigate, useSearchParams } from 'react-router'
+import { Link, useMatch, useNavigate, useSearchParams } from 'react-router'
 import { useActions } from '../actions'
 import { api } from '../api/client'
 import { useHeadColor } from '../lanes'
@@ -8,6 +8,7 @@ import { useRefreshMeta, useRefs, useStatus } from '../queries'
 import { repoUrl, useRepo, useRepoLinks } from '../repo'
 import { toggleTheme, usePrefs } from '../state/prefs'
 import { toast } from '../state/toast'
+import { useHistoryLink } from './history/useHistoryLink'
 import { Icon, type IconName } from './Icon'
 import { Dropdown, type MenuEntry } from './Menu'
 
@@ -113,6 +114,29 @@ function ThemeToggle() {
   )
 }
 
+/** The screens of the repository, on every one of them; a commit's diff belongs to the history. */
+function ScreenTabs() {
+  const links = useRepoLinks()
+  const history = useHistoryLink()
+  const changes = useStatus()?.files.length ?? 0
+  const screen = useMatch('/r/:repoId/:screen/*')?.params.screen
+  const current = (name: string) => (screen === name ? 'page' : undefined)
+  return (
+    <nav aria-label="Screens" className="flex gap-0.5">
+      <Link className="tab" to={history} aria-current={screen === 'commit' ? 'true' : current('history')}>
+        History
+      </Link>
+      <Link className="tab" to={links.changes()} aria-current={current('changes')}>
+        Changes
+        {changes > 0 && <span className="cnt">{changes}</span>}
+      </Link>
+      <Link className="tab" to={links.compare()} aria-current={current('compare')}>
+        Compare
+      </Link>
+    </nav>
+  )
+}
+
 export function Header() {
   const { info, repos, repoId, busy, openDialog, openPalette } = useRepo()
   const status = useStatus()
@@ -156,71 +180,75 @@ export function Header() {
   const remoteHint = noRemote ? 'This repository has no remote' : undefined
 
   return (
-    <header className="flex flex-wrap items-center gap-2.5 border-b border-line bg-panel px-4 py-2.5">
-      <Dropdown
-        entries={repoEntries}
-        trigger={
-          <button className="tb" aria-label="Switch repository">
-            <Icon name="folder" />
-            <span className="max-w-[220px] truncate font-semibold">{info?.name ?? repoId}</span>
-            <Icon name="chevron-down" className="text-muted" />
-          </button>
-        }
-      />
-      <button className="tb" aria-label="Switch branch" onClick={() => openPalette('@')}>
-        <span className="dot" style={{ background: headColor }} />
-        <span className="mono max-w-[280px] truncate text-small">{branchLabel}</span>
-        {status && status.ahead > 0 && (
-          <span className="mono text-label" style={{ color: headColor }}>
-            ↑{status.ahead}
-          </span>
-        )}
-        {status && status.behind > 0 && (
-          <span className="mono text-label" style={{ color: headColor }}>
-            ↓{status.behind}
-          </span>
-        )}
-        <Icon name="chevron-down" className="text-muted" />
-      </button>
-
-      <div className="mx-1 h-6 w-px bg-line" />
-
-      <div className="flex flex-wrap gap-1.5">
-        <ToolButton
-          icon="fetch"
-          label="Fetch"
-          busy={busy.fetch}
-          disabled={noRemote}
-          title={remoteHint}
-          onClick={actions.fetch}
+    <header className="flex-none border-b border-line bg-panel">
+      <div className="flex flex-wrap items-center gap-2.5 border-b border-line px-4 py-2">
+        <Dropdown
+          entries={repoEntries}
+          trigger={
+            <button className="tb" aria-label="Switch repository">
+              <Icon name="folder" />
+              <span className="max-w-[220px] truncate font-semibold">{info?.name ?? repoId}</span>
+              <Icon name="chevron-down" className="text-muted" />
+            </button>
+          }
         />
-        <ToolButton
-          icon="pull"
-          label="Pull"
-          busy={busy.pull}
-          badge={status?.behind}
-          primary={!!status && status.behind > 0 && status.ahead === 0}
-          disabled={noRemote}
-          title={remoteHint}
-          onClick={() => actions.pull()}
-        />
-        <ToolButton
-          icon="push"
-          label={noUpstream && !noRemote ? 'Publish' : 'Push'}
-          busy={busy.push}
-          badge={status?.ahead}
-          primary={!noRemote && !!status && (status.ahead > 0 || noUpstream)}
-          disabled={noRemote}
-          title={remoteHint ?? (noUpstream ? 'Push this branch and set its upstream' : undefined)}
-          onClick={actions.push}
-        />
-        <ToolButton icon="branch" label="Branch" onClick={() => actions.createBranch()} />
-        <ToolButton icon="stash" label="Stash" busy={busy.stash} onClick={actions.stash} />
+        <ScreenTabs />
+        <div className="flex-[1_1_20px]" />
+        <SearchBox />
+        <ThemeToggle />
       </div>
+      <div role="group" aria-label="Repository actions" className="flex flex-wrap items-center gap-2.5 px-4 py-2">
+        <button className="tb" aria-label="Switch branch" onClick={() => openPalette('@')}>
+          <span className="dot" style={{ background: headColor }} />
+          <span className="mono max-w-[280px] truncate text-small">{branchLabel}</span>
+          {status && status.ahead > 0 && (
+            <span className="mono text-label" style={{ color: headColor }}>
+              ↑{status.ahead}
+            </span>
+          )}
+          {status && status.behind > 0 && (
+            <span className="mono text-label" style={{ color: headColor }}>
+              ↓{status.behind}
+            </span>
+          )}
+          <Icon name="chevron-down" className="text-muted" />
+        </button>
 
-      <div className="flex-[1_1_20px]" />
-      <SearchBox />
-      <ThemeToggle />
+        <div className="mx-1 h-6 w-px bg-line" />
+
+        <div className="flex flex-wrap gap-1.5">
+          <ToolButton
+            icon="fetch"
+            label="Fetch"
+            busy={busy.fetch}
+            disabled={noRemote}
+            title={remoteHint}
+            onClick={actions.fetch}
+          />
+          <ToolButton
+            icon="pull"
+            label="Pull"
+            busy={busy.pull}
+            badge={status?.behind}
+            primary={!!status && status.behind > 0 && status.ahead === 0}
+            disabled={noRemote}
+            title={remoteHint}
+            onClick={() => actions.pull()}
+          />
+          <ToolButton
+            icon="push"
+            label={noUpstream && !noRemote ? 'Publish' : 'Push'}
+            busy={busy.push}
+            badge={status?.ahead}
+            primary={!noRemote && !!status && (status.ahead > 0 || noUpstream)}
+            disabled={noRemote}
+            title={remoteHint ?? (noUpstream ? 'Push this branch and set its upstream' : undefined)}
+            onClick={actions.push}
+          />
+          <ToolButton icon="branch" label="Branch" onClick={() => actions.createBranch()} />
+          <ToolButton icon="stash" label="Stash" busy={busy.stash} onClick={actions.stash} />
+        </div>
+      </div>
     </header>
   )
 }

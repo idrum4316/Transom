@@ -110,19 +110,6 @@ export function HistoryScreen() {
       <div className="flex min-w-0 flex-1 flex-col md:flex-row">
         <main className="flex min-h-0 min-w-0 flex-1 flex-col bg-panel">
           <div className="flex flex-wrap items-center gap-2.5 border-b border-line px-4 py-2.5">
-            <div className="flex gap-0.5">
-              <Link className="tab" to={links.history()} aria-current="page">
-                History
-              </Link>
-              <Link className="tab" to={links.changes()}>
-                Changes
-                {fileCount > 0 && <span className="cnt">{fileCount}</span>}
-              </Link>
-              <Link className="tab" to={links.compare()}>
-                Compare
-              </Link>
-            </div>
-            <div className="flex-[1_1_10px]" />
             {q ? (
               <div className="flex items-center gap-2 text-small text-muted">
                 {log.isFetching ? 'Searching…' : `${plural(rows.length, 'commit')} matching “${q}”`}

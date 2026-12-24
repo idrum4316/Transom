@@ -34,7 +34,6 @@ export function LaneFilter({ view }: { view: GraphViewState }) {
     <div className="flex items-center gap-1.5">
       <span className="mr-0.5 text-small text-muted">Show</span>
       <Dropdown
-        align="end"
         trigger={
           <button
             className="lane"
