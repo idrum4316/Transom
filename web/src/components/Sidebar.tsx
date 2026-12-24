@@ -16,6 +16,7 @@ import { entryBranches, groupBranches } from '../lib/branchgroups'
 import { sortBranches, tint } from '../lib/colors'
 import { plural, shortAge, shortDate, shortHash } from '../lib/format'
 import { submoduleNotes, type SubmoduleNote } from '../lib/submodule'
+import { branchMeta, describeUpstream, upstreamState } from '../lib/upstream'
 import { useColorOf } from '../lanes'
 import { useRefs, useStatus, useSubmodules } from '../queries'
 import { useRepoLinks } from '../repo'
@@ -26,17 +27,6 @@ import { WithContextMenu, type MenuEntry } from './Menu'
 
 const TAGS_SHOWN = 8
 const BRANCHES_SHOWN = 30
-
-function branchMeta(b: Branch): { text: string; strong: boolean } {
-  if (b.ahead > 0 || b.behind > 0) {
-    const parts = [b.ahead > 0 && `↑${b.ahead}`, b.behind > 0 && `↓${b.behind}`].filter(Boolean)
-    return { text: parts.join(' '), strong: true }
-  }
-  if (b.gone) return { text: 'gone', strong: false }
-  if (b.merged) return { text: 'merged', strong: false }
-  if (b.upstream) return { text: 'synced', strong: false }
-  return { text: 'local', strong: false }
-}
 
 /** A submodule's notes, one to a line, with commits in monospace. */
 function Notes({ notes }: { notes: SubmoduleNote[] }) {
@@ -192,6 +182,7 @@ export function Sidebar({ selected, view }: { selected?: string; view: GraphView
   const branchRow = (b: Branch, group?: string) => {
     const color = colorOf(b.name)
     const meta = branchMeta(b)
+    const upstream = upstreamState(b)
     const active = selected === b.hash
     const ref = `refs/heads/${b.name}`
     const out = !view.followed.has(ref)
@@ -204,7 +195,7 @@ export function Sidebar({ selected, view }: { selected?: string; view: GraphView
               background: out ? undefined : tint(color, b.current ? 12 : 7),
               boxShadow: active ? `inset 0 0 0 1px ${tint(color, 45)}` : undefined,
             }}
-            title={`${b.name}\nDouble-click to check out`}
+            title={`${b.name}\n${describeUpstream(b)}\nDouble-click to check out`}
             onClick={() => show(b.hash)}
             onDoubleClick={() => runIfEnabled(bc.checkout, { ...repo, name: b.name, local: b })}
           >
@@ -217,6 +208,9 @@ export function Sidebar({ selected, view }: { selected?: string; view: GraphView
             </span>
             <span className="meta" style={meta.strong && !out ? { color, fontWeight: 600 } : undefined}>
               {meta.text}
+              {upstream !== 'none' && (
+                <Icon name={upstream === 'gone' ? 'cloud-off' : 'cloud'} size={12} className="text-muted" />
+              )}
             </span>
           </button>
           <GraphEye view={view} refName={ref} name={b.name} />

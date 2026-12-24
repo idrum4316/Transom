@@ -328,6 +328,9 @@ html[data-theme='light'] {
     flex: none;
   }
   .meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     margin-left: auto;
     font-size: var(--text-small);
     font-variant-numeric: tabular-nums;
