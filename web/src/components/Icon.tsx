@@ -45,6 +45,9 @@ const paths = {
     </>
   ),
   cloud: <path d="M7 18h10a4 4 0 0 0 .5-8A6 6 0 0 0 6 9a4.5 4.5 0 0 0 1 9z" />,
+  'cloud-off': (
+    <path d="M9.2 5.6A6 6 0 0 1 17.5 10a4 4 0 0 1 2.9 6.1M16 18H7a4.5 4.5 0 0 1-1-9l.5-1M3 3l18 18" />
+  ),
   copy: (
     <>
       <rect x="8" y="8" width="12" height="12" rx="2" />

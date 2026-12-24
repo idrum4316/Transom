@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import type { JobAction } from '../api/actions'
 import type { Job } from '../api/types'
 import { plural, relativeDate, stateLabel } from '../lib/format'
+import { describeUpstream } from '../lib/upstream'
 import { useHeadColor } from '../lanes'
 import { useRefs, useStatus } from '../queries'
 import { useRepo, useRepoLinks } from '../repo'
@@ -58,6 +59,8 @@ export function StatusBar() {
   useMinuteTick()
 
   const changes = status?.files.length ?? 0
+  // Status names an upstream that is gone like any other; only the refs tell.
+  const gone = refs?.branches.find((b) => b.name === status?.branch)?.gone
   const remote = refs?.remotes.find((r) => r.name === 'origin') ?? refs?.remotes[0]
 
   return (
@@ -69,8 +72,8 @@ export function StatusBar() {
         </span>
       </span>
       {status?.upstream ? (
-        <span className="mono text-label" title={`Compared with ${status.upstream}`}>
-          ↑{status.ahead} ↓{status.behind}
+        <span className={gone ? undefined : 'mono text-label'} title={describeUpstream({ ...status, gone })}>
+          {gone ? 'upstream gone' : `↑${status.ahead} ↓${status.behind}`}
         </span>
       ) : (
         status && !status.detached && <span>not published</span>
