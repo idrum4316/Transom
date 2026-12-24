@@ -1,7 +1,9 @@
 import { Dialog } from 'radix-ui'
 import { useState, type FormEvent, type ReactNode } from 'react'
+import { useActions } from '../actions'
+import type { ActionBodies } from '../api/actions'
 import { shortHash } from '../lib/format'
-import { useStatus } from '../queries'
+import { useRefs, useStatus } from '../queries'
 import { useRepo, type DialogState } from '../repo'
 import { Icon } from './Icon'
 import { OpenRepoForm } from './OpenRepoForm'
@@ -219,6 +221,103 @@ function StashDialog({ onClose }: { onClose: () => void }) {
   )
 }
 
+/** Adds a remote, or edits the one given. */
+function RemoteDialog({ d, onClose }: { d: Extract<DialogState, { type: 'remote' }>; onClose: () => void }) {
+  const { run } = useRepo()
+  const { fetchRemote } = useActions()
+  const refs = useRefs()
+  const { remote } = d
+  const [name, setName] = useState(remote?.name ?? (refs?.remotes.length === 0 ? 'origin' : ''))
+  const [url, setUrl] = useState(remote?.configUrl ?? '')
+  const [fetch, setFetch] = useState(true)
+  const { pending, submit } = useSubmit(onClose)
+
+  const newName = name.trim()
+  const newUrl = url.trim()
+  const renamed = newName !== remote?.name
+  const moved = newUrl !== remote?.configUrl
+
+  const add = async () => {
+    const ok = await run(
+      'remote-add',
+      { name: newName, url: newUrl },
+      { ok: `Added remote ${newName}`, fail: 'Could not add remote' },
+    )
+    // Not waited for: the status bar shows its progress.
+    if (ok && fetch) void fetchRemote(newName)
+    return ok
+  }
+
+  const edit = (from: string) => {
+    // Only what changed is sent: the URL shown may lack its credentials.
+    const body: ActionBodies['remote-edit'] = { name: from }
+    if (renamed) body.newName = newName
+    if (moved) body.url = newUrl
+    return run('remote-edit', body, { ok: `Updated remote ${newName}`, fail: 'Could not update remote' })
+  }
+
+  return (
+    <Modal title={remote ? `Edit remote ${remote.name}` : 'Add remote'} onClose={onClose}>
+      <form onSubmit={submit(() => (remote ? edit(remote.name) : add()))}>
+        <label className="label" htmlFor="remote-name">
+          Name
+        </label>
+        <input
+          id="remote-name"
+          className="field mono"
+          value={name}
+          onChange={(e) => setName(e.target.value)}
+          placeholder="upstream"
+          autoFocus
+          autoComplete="off"
+          spellCheck={false}
+        />
+        <label className="label mt-3" htmlFor="remote-url">
+          URL
+        </label>
+        <input
+          id="remote-url"
+          className="field mono"
+          value={url}
+          onChange={(e) => setUrl(e.target.value)}
+          placeholder="git@example.com:team/project.git"
+          autoComplete="off"
+          spellCheck={false}
+          aria-describedby={remote?.hasCredentials || remote?.pushUrl ? 'remote-url-notes' : undefined}
+        />
+        {remote && (remote.hasCredentials || remote.pushUrl) && (
+          <div id="remote-url-notes" className="mt-2 flex flex-col gap-1 text-small text-muted">
+            {remote.hasCredentials && (
+              <span>
+                The saved URL has credentials, which are not shown. They are kept unless you change the URL; to keep
+                them then, type them in again.
+              </span>
+            )}
+            {remote.pushUrl && (
+              <span>
+                Pushes go to a separate URL, <span className="mono text-label text-text">{remote.pushUrl}</span>, which
+                stays as it is.
+              </span>
+            )}
+          </div>
+        )}
+        {!remote && (
+          <label className="check mt-3">
+            <input type="checkbox" checked={fetch} onChange={(e) => setFetch(e.target.checked)} />
+            Fetch its branches now
+          </label>
+        )}
+        <Buttons
+          confirm={remote ? 'Save' : 'Add remote'}
+          pending={pending}
+          disabled={!newName || (moved && !newUrl) || (!renamed && !moved)}
+          onCancel={onClose}
+        />
+      </form>
+    </Modal>
+  )
+}
+
 const resetModes = [
   { mode: 'soft', label: 'Soft', text: 'Move the branch only. Undone commits stay staged.' },
   { mode: 'mixed', label: 'Mixed', text: 'Move the branch and unstage. Changes stay in your files.' },
@@ -302,6 +401,8 @@ export function Dialogs() {
       return <TagDialog d={dialog} onClose={closeDialog} />
     case 'stash':
       return <StashDialog onClose={closeDialog} />
+    case 'remote':
+      return <RemoteDialog d={dialog} onClose={closeDialog} />
     case 'reset':
       return <ResetDialog d={dialog} onClose={closeDialog} />
     case 'confirm':

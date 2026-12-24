@@ -53,6 +53,12 @@ describe('refreshAfter', () => {
     expect(await invalidatedBy('push')).toEqual(['refs', 'stagedDiff', 'status', 'unstagedDiff'])
   })
 
+  it('refreshes refs after changing remotes, which are only git config', async () => {
+    for (const action of ['remote-add', 'remote-edit', 'remote-remove'] as const) {
+      expect(await invalidatedBy(action)).toEqual(['refs', 'status'])
+    }
+  })
+
   it('refreshes refs after stash actions, which may not move refs/stash', async () => {
     for (const action of ['stash', 'stash-apply', 'stash-pop', 'stash-drop'] as const) {
       expect(await invalidatedBy(action)).toEqual(['refs', 'stagedDiff', 'status', 'unstagedDiff'])

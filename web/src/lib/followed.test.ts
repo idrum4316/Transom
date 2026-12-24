@@ -34,6 +34,7 @@ function makeRefs(branches: Branch[], remotes: Record<string, string[]>, tags: s
     remotes: Object.entries(remotes).map(([name, bs]) => ({
       name,
       url: `example.com/${name}`,
+      configUrl: `https://example.com/${name}.git`,
       branches: bs.map((b) => ({ name: `${name}/${b}`, branch: b, hash: b, date: 0, subject: '' })),
     })),
     tags: tags.map((t) => ({ name: t, hash: t, date: 0, subject: '' })),

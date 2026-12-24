@@ -12,7 +12,7 @@ import {
 import { isJobAction, type ActionBodies, type ActionName, type JobAction } from './api/actions'
 import { api } from './api/client'
 import { followJob, jobError } from './api/jobs'
-import type { ActionResult, Job, RepoInfo } from './api/types'
+import type { ActionResult, Job, Remote, RepoInfo } from './api/types'
 import { CommitColors, CommitColorsContext } from './lanes'
 import { FeedLiveContext } from './feed'
 import type { Compared } from './lib/compare'
@@ -24,6 +24,8 @@ export type DialogState =
   | { type: 'branch'; startPoint?: string; startLabel?: string }
   | { type: 'tag'; rev: string; label: string }
   | { type: 'stash' }
+  /** Edits a remote, or adds one when none is given. */
+  | { type: 'remote'; remote?: Remote }
   | { type: 'reset'; hash: string; subject: string }
   | { type: 'open-repo' }
   | {

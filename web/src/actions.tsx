@@ -1,7 +1,7 @@
 import { useMemo, type ReactNode } from 'react'
 import { useNavigate } from 'react-router'
 import type { ActionBodies } from './api/actions'
-import type { Branch, FileDiff, FileStatus, Stash } from './api/types'
+import type { Branch, FileDiff, FileStatus, Remote, Stash } from './api/types'
 import type { Compared } from './lib/compare'
 import { plural, shortHash } from './lib/format'
 import { canDiscard } from './lib/submodule'
@@ -91,7 +91,34 @@ export function useActions() {
     }
 
     return {
-      fetch: () => run('fetch', undefined, { ok: 'Fetched from all remotes', fail: 'Fetch failed' }),
+      fetch: () => run('fetch', {}, { ok: 'Fetched from all remotes', fail: 'Fetch failed' }),
+
+      fetchRemote: (name: string) =>
+        run('fetch', { remote: name }, { ok: `Fetched from ${name}`, fail: `Fetching from ${name} failed` }),
+
+      addRemote: () => openDialog({ type: 'remote' }),
+
+      editRemote: (remote: Remote) => openDialog({ type: 'remote', remote }),
+
+      removeRemote: (remote: Remote) =>
+        openDialog({
+          type: 'confirm',
+          title: `Remove remote ${remote.name}?`,
+          body: (
+            <>
+              Its remote-tracking branches go from this repository, and local branches that track them lose their
+              upstream. Nothing is deleted on <Code>{remote.url}</Code>.
+            </>
+          ),
+          confirm: 'Remove remote',
+          danger: true,
+          action: () =>
+            run(
+              'remote-remove',
+              { name: remote.name },
+              { ok: `Removed remote ${remote.name}`, fail: 'Could not remove remote' },
+            ),
+        }),
 
       pull: (mode: '' | 'rebase' | 'ff-only' = '') =>
         run('pull', { mode }, { ok: 'Pulled', showOutput: true, fail: 'Pull failed' }),

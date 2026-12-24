@@ -40,7 +40,17 @@ type RemoteBranch struct {
 type Remote struct {
 	Name string `json:"name"`
 	// URL is the fetch URL in display form: no scheme and no credentials.
-	URL      string         `json:"url"`
+	// It is empty for a remote that is no longer configured but has left
+	// tracking branches behind.
+	URL string `json:"url"`
+	// ConfigURL is the fetch URL as configured, to edit or copy, but for any
+	// credentials in it.
+	ConfigURL string `json:"configUrl"`
+	// HasCredentials is set when credentials were left out of ConfigURL.
+	HasCredentials bool `json:"hasCredentials,omitempty"`
+	// PushURL is the URL pushes go to, in display form, when one is
+	// configured separately.
+	PushURL  string         `json:"pushUrl,omitempty"`
 	Branches []RemoteBranch `json:"branches"`
 }
 
@@ -89,6 +99,7 @@ func (r *Repo) Refs(ctx context.Context) (*Refs, error) {
 
 	remoteIdx := map[string]int{}
 	if out, err := r.read(ctx, "remote", "-v"); err == nil {
+		configs := r.remoteConfigs(ctx)
 		for _, line := range strings.Split(string(out), "\n") {
 			name, rest, ok := strings.Cut(line, "\t")
 			if !ok || !strings.HasSuffix(rest, " (fetch)") {
@@ -98,11 +109,14 @@ func (r *Repo) Refs(ctx context.Context) (*Refs, error) {
 				continue
 			}
 			remoteIdx[name] = len(refs.Remotes)
-			refs.Remotes = append(refs.Remotes, Remote{
+			rm := Remote{
 				Name:     name,
 				URL:      displayURL(strings.TrimSuffix(rest, " (fetch)")),
+				PushURL:  displayURL(configs[name].pushURL),
 				Branches: []RemoteBranch{},
-			})
+			}
+			rm.ConfigURL, rm.HasCredentials = stripCredentials(configs[name].url)
+			refs.Remotes = append(refs.Remotes, rm)
 		}
 	}
 

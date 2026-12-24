@@ -4,6 +4,7 @@ import {
   branchCommands,
   commitCommands,
   menuEntries,
+  remoteCommands,
   repoCommands,
   stashCommands,
   tagCommands,
@@ -32,7 +33,7 @@ const commit = (over: Partial<CommitCtx> = {}): CommitCtx => ({
 
 describe('command registry', () => {
   it('gives every command a unique id', () => {
-    const ids = [repoCommands, commitCommands, branchCommands, tagCommands, stashCommands].flatMap((g) =>
+    const ids = [repoCommands, commitCommands, branchCommands, tagCommands, stashCommands, remoteCommands].flatMap((g) =>
       Object.values(g).map((c) => c.id),
     )
     expect(new Set(ids).size).toBe(ids.length)
@@ -71,6 +72,14 @@ describe('command registry', () => {
     expect(branchCommands.checkout.enabled(remote)).toBe(true)
     expect(branchCommands.delete.enabled(remote)).toBe(false)
     expect(branchCommands.rebase.enabled({ ...remote, branch: '' })).toBe(false)
+  })
+
+  it('offers nothing on a remote that is no longer configured', () => {
+    const remote = { name: 'origin', url: 'example.com/a', configUrl: 'https://example.com/a.git', branches: [] }
+    for (const cmd of Object.values(remoteCommands)) {
+      expect(cmd.enabled({ ...repo(), remote })).toBe(true)
+      expect(cmd.enabled({ ...repo(), remote: { ...remote, url: '', configUrl: '' } })).toBe(false)
+    }
   })
 
   it('compares a branch from the default branch, naming the other one', () => {

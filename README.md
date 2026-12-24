@@ -116,7 +116,8 @@ In both modes, writes are accepted only from transom's own pages.
   that stop on conflicts can be continued or aborted.
 - **Branches, tags, stashes, remotes** — in the sidebar; right-click for
   actions, double-click a branch to check it out. Local branches that share a
-  prefix, such as `feature/`, fold into a group.
+  prefix, such as `feature/`, fold into a group. Add a remote with the plus
+  beside the Remotes heading; right-click one to fetch, edit or remove it.
 - **Command palette** — `Ctrl K` / `⌘K`. Type to find branches, commands and
   commits; start with `>`, `@` or `#` to narrow to one kind.
 - **Themes** — gray, dark and light, from the palette.
